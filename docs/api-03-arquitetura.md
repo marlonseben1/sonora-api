@@ -1,0 +1,210 @@
+# Sonora — Arquitetura
+
+> Rascunho v0.2 (2026-12-15). Repos separados: **`sonora-api`** (Go) e **`sonora-web`** (React). Este documento vive no repo da API porque ela é dona do contrato. O plano do site fica em `sonora-web/docs/web-01-arquitetura.md`.
+
+## 1. Visão geral
+
+```
+┌──────────────────────┐   HTTPS (REST/JSON)    ┌───────────────────────────────┐
+│  sonora-web          │ ─────────────────────▶ │  sonora-api (Go + Gin)        │
+│  React SPA + PWA     │  Bearer nas rotas,     │  - REST /v1                   │
+│  celular e desktop   │  cookie só em /auth    │  - auth, domínio, autorização │
+└──┬───────────────────┘                        └──┬──────────┬─────────────┬───┘
+   │ <img> só das capas da busca                   │ GORM     │ 1 req/s     │ OAuth
+   ▼                                               ▼          ▼             ▼
+┌──────────────────┐                     ┌──────────────┐ ┌────────────┐ ┌────────┐
+│ Cover Art Archive│ ◀── cópia das capas │ PostgreSQL   │ │ MusicBrainz│ │ Google │
+│ (capas)          │       │ (verdade)    │ │ (catálogo) │ │        │
+└──────────────────┘                     └──────────────┘ └────────────┘ └────────┘
+```
+
+**Decisões principais**
+
+| # | Decisão | Por quê |
+|---|---|---|
+| A1 | ✅ **Go + Gin** | O Go gera um binário único, o que deixa a imagem Docker pequena e o deploy simples |
+| A2 | ✅ **PostgreSQL + GORM**, tabelas criadas por **migrações `.sql` com goose** | GORM nas consultas; as migrações em SQL deixam claro o que muda no banco e evitam surpresas do `AutoMigrate` em produção |
+| A3 | ✅ **Package by feature** | Tudo de um domínio numa pasta, como o `modules/` do projeto de referência. Um iniciante em Go sempre sabe onde mexer |
+| A4 | ✅ **Catálogo do MusicBrainz com cópia local sob demanda** | Gratuito e aberto. A cópia local evita o limite de 1 req/s nas leituras e mantém o perfil funcionando se o MusicBrainz cair |
+| A5 | ✅ **Contrato OpenAPI gerado do código Go** (swaggo) | Repos separados precisam de um contrato explícito. As anotações ficam junto do handler e o site gera os tipos a partir do arquivo gerado |
+| A6 | **Sem Redis, sem fila externa, sem worker separado no MVP** | Nada no MVP precisa disso. Rate limit, cache da busca e a fila de download das capas (uma goroutine) ficam em memória enquanto houver uma instância |
+| A7 | ✅ **Docker nos dois repos; API com multi-stage build** | Imagem final só com o binário, sem compilador nem shell |
+
+## 2. Backend (`sonora-api`)
+
+### 2.1 Stack
+
+| Necessidade | Pacote | Observação |
+|---|---|---|
+| HTTP | `github.com/gin-gonic/gin` | Roteador, middlewares, binding e validação |
+| Banco | `gorm.io/gorm` + `gorm.io/driver/postgres` (usa `pgx` por baixo) | Consultas. **Sem `AutoMigrate`** |
+| Migrações | `github.com/pressly/goose/v3` | Arquivos `.sql` em `db/migrations/`, embutidos no binário|
+| Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável |
+| Tokens | `github.com/golang-jwt/jwt/v5` | Access token (JWT)|
+| Google | `golang.org/x/oauth2` + validação do ID token ||
+| IDs | `github.com/google/uuid` (UUIDv7) ||
+| Logs | `log/slog` (biblioteca padrão) | JSON em produção |
+| Testes | `testing` (biblioteca padrão), só services com repositórios falsos | |
+| Contrato | `github.com/swaggo/swag` + `gin-swagger` | Conferir no scaffold: v1 gera Swagger 2.0, o site precisa de OpenAPI 3 (usar v2 ou converter) |
+| Lint | `golangci-lint` ||
+
+Versões: sempre a mais recente estável no momento do scaffold (Go 1.27 já instalado).
+
+### 2.2 Estrutura de pastas (por domínio)
+
+```
+sonora-api/
+├── docs/swagger/                 # gerado pelo swag a partir das anotações (não editar à mão)
+├── cmd/api/main.go               # sobe o servidor; subcomando "migrate"
+├── internal/
+│   ├── platform/                 # infraestrutura sem regra de negócio
+│   │   ├── config/               # ambiente → struct; falha no boot se faltar algo
+│   │   ├── database/             # abre o GORM, pool, transação, erros do Postgres
+│   │   ├── httpx/                # middlewares (requestId, recover, cors, auth, ratelimit,
+│   │   │                         #   limite de corpo, headers de segurança), envelope de erro
+│   │   ├── token/                # assinar e validar o access token
+│   │   ├── ator/                 # quem está chamando (UsuarioID, SessaoID), usado pelos services
+│   │   └── musicbrainz/          # cliente HTTP: fila de 1 req/s, User-Agent, busca, release group
+│   ├── auth/                     # login Google, sessões, refresh, cookie, logout
+│   ├── usuarios/                 # minha conta, nome de usuário, termos, top 4, exclusão, exportação
+│   ├── catalogo/                 # álbuns e artistas: busca, detalhe, cópia local, re-sincronização
+│   ├── escutas/                  # registrar, editar, excluir, diário, nota atual, estatísticas
+│   └── perfis/                   # leitura (só logado): /perfis/{nomeUsuario} e o diário da pessoa
+├── db/migrations/                # goose: 00001_schema_inicial.sql, ...
+├── deploy/
+│   └── compose.yaml              # Postgres de dev (e depois o de produção)
+├── docs/                         # estes documentos
+├── Dockerfile                    # multi-stage
+├── Makefile                      # make dev, make test, make lint, make migrate
+├── go.mod
+└── .env.example
+```
+
+Cada domínio tem os mesmos arquivos:
+
+```
+internal/escutas/
+├── routes.go        # registra as rotas no grupo do Gin
+├── handler.go       # HTTP: lê a request, chama o service, devolve JSON. Sem regra de negócio
+├── service.go       # regras + AUTORIZAÇÃO. Recebe o usuário autenticado explicitamente
+├── repository.go    # acesso ao banco com GORM
+├── model.go         # structs de domínio (com as tags do GORM) e erros do domínio
+└── service_test.go
+```
+
+**Nomes**: arquitetura em inglês (`Handler`, `Service`, `Repository`, `ctx`, `err`, `New…`), domínio em PT-BR (`Escuta`, `Registrar`, `ErrEscutaNaoEncontrada`). Ex.: `func (s *Service) Registrar(ctx context.Context, a ator.Ator, entrada NovaEscuta) (Escuta, error)`.
+
+**Regra de ouro:** a autorização vive no `service`, nunca só no handler. Todo método de service que lê ou muda dado de alguém recebe `a ator.Ator` logo depois do `ctx`. O tipo `Ator` (quem está chamando: `UsuarioID`, `SessaoID`) mora em `internal/platform/ator`, para nenhum domínio precisar importar o `auth`.
+
+**Imports entre domínios** (igual ao "imports só descem" do site):
+
+```
+auth ──▶ usuarios ──▶ escutas ──▶ catalogo ──▶ platform
+            ▲            ▲
+            └── perfis ──┘
+```
+
+- `platform` não importa nenhum domínio.
+- `catalogo` não conhece usuário nem escuta.
+- `escutas` usa `catalogo` para garantir que o álbum existe na cópia local antes de gravar.
+- `usuarios` usa `escutas` na exportação de dados e `catalogo` no top 4 (pular nível para baixo pode; para cima, nunca).
+- `auth` usa `usuarios` para achar ou criar a conta no login.
+- `perfis` só lê: junta `usuarios` e `escutas`.
+- O banco é aberto **uma vez no boot** (um pool) e injetado nos repositories; nunca abrir e fechar conexão a cada request.
+
+### 2.3 Autenticação
+
+Proposta (redirect, sem script do Google no site):
+
+```
+1. Site      → GET  /v1/auth/google/iniciar?voltarPara=/diario
+2. API       → gera state + code_verifier (PKCE), guarda em cookie curto e assinado, redireciona para o Google
+3. Google    → GET  /v1/auth/google/retorno?code=…&state=…
+4. API: confere state, troca o code (com o verifier), valida o ID token (aud, iss, exp, email_verified),
+        acha ou cria usuário + identidade, cria sessão, grava o refresh no cookie e redireciona:
+        → https://<site>/entrar/concluido  (ou /primeiro-acesso se ainda não escolheu o nome de usuário)
+5. Site      → POST /v1/auth/refresh (o navegador manda o cookie) → recebe o access token no corpo
+```
+
+- **Access token**: JWT de 15 min, só na memória da aba. Vai em `Authorization: Bearer` nas outras rotas.
+- **Refresh token**: opaco, 30 dias, rotativo, guardado como hash. Cookie `sonora_rt` com `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth`.
+- **Reuso detectado** (refresh antigo usado de novo) → revoga a sessão inteira.
+- **Várias abas**: a Web Locks API (`navigator.locks`) faz um refresh por vez; quem espera já encontra o cookie novo.
+- **Requisito de domínio**: site e API no mesmo domínio registrável (ex.: `sonora.app` e `api.sonora.app`) para o cookie ser "same-site".
+- **PWA no iPhone**: a PWA instalada tem cookies separados do Safari, então a pessoa entra uma vez dentro do app. O fluxo por redirect funciona em modo standalone; popup não. Testar logo no primeiro protótipo de login.
+
+### 2.4 Catálogo (MusicBrainz + Cover Art Archive)
+
+```
+Busca:    Site ─▶ GET /v1/albuns/busca?q= ─▶ cache 24 h? ─não─▶ fila 1 req/s ─▶ MusicBrainz /ws/2/release-group?query=
+                                            └─sim─▶ devolve           (nada é gravado no banco na busca)
+
+Detalhe:  Site ─▶ GET /v1/albuns/{mbid} ─▶ existe no banco e tem < 30 dias? ─sim─▶ devolve
+                                          └─não─▶ busca release group + faixas no MusicBrainz, grava, devolve
+
+Capa:     ao copiar o álbum ─▶ fila de capas (uma por vez, em segundo plano) ─▶ Cover Art Archive front-250 e front-500
+                                ─▶ volume /dados/capas/{mbid}/ ─▶ servida em GET /v1/albuns/{mbid}/capa/{250|500} (logado)
+          ressincronização (30 dias) ─▶ confere o id da imagem no redirecionamento do front-250 ─▶ baixa de novo só se mudou
+          busca (álbum não copiado) ─▶ <img> direto do Cover Art Archive
+```
+
+- **`User-Agent`** obrigatório pelo MusicBrainz: `Sonora/<versão> ( <contato> )`. Sem ele, a API deles bloqueia.
+- **Fila global**: um único `time.Ticker` de 1 s na frente de todas as chamadas, para nunca passar do limite, com timeout de 5 s por chamada.
+- **MusicBrainz fora**: a busca devolve `503 catalogoIndisponivel`; detalhe de álbum já copiado continua funcionando com a cópia, mesmo velha.
+- **Registrar escuta** de um álbum ainda não copiado copia antes de gravar (mesmo caminho do detalhe).
+- **Capas**: guardadas no volume da API, fora do banco. Com o Cover Art Archive fora, só a busca fica sem capa; o resto usa as guardadas. A rota da capa exige login, e o site baixa a imagem com o token (`blob`).
+
+### 2.5 API — convenções
+
+- Base `/v1`, JSON em `camelCase` PT-BR (`nomeExibicao`, `ouvidaEm`), datas em RFC 3339 UTC; datas sem hora (`ouvidaEm`) em `AAAA-MM-DD`.
+- Paginação por cursor (`?cursor=&limite=`) nas listas que crescem.
+- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "tipo", "campos" } }` (códigos no doc api-05).
+- `X-Request-Id` em toda resposta.
+- CORS com lista fixa; `Cache-Control: no-store` nas respostas autenticadas.
+
+### 2.6 Docker (multi-stage)
+
+Rascunho do `Dockerfile` da API, para referência (o arquivo de verdade nasce no scaffold):
+
+```dockerfile
+# 1) Compila. Imagem grande, com o Go inteiro, que é jogada fora no final.
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+
+# 2) Roda. Só o binário, certificados CA e fusos; sem shell, sem root.
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/api /api
+EXPOSE 8080
+ENTRYPOINT ["/api"]
+```
+
+- `CGO_ENABLED=0` gera um binário estático (não depende de bibliotecas do sistema), por isso roda numa imagem sem nada.
+- As migrações vão **dentro do binário** (`embed`), então a imagem final não precisa de arquivos extras.
+- Resultado esperado: imagem de ~15–25 MB.
+
+## 3. Site (`sonora-web`)
+
+O plano do site (stack, estrutura, PWA e Docker) fica no próprio repo: `sonora-web/docs/web-01-arquitetura.md`.
+
+## 4. Infra e entrega
+
+- **Dev**: `docker compose` só com o Postgres; API com `air` (recompila ao salvar); site com `pnpm dev`.
+- **Ambientes**: `dev` (sua máquina) e `prod`. Staging só se precisar.
+- **Hospedagem**: **NAS + Cloudflare Tunnel**: dois containers (API e site) + Postgres, HTTPS pelo Cloudflare, backup diário do banco. A API tem um volume para as capas, fora do backup porque elas podem ser baixadas de novo.
+- **Git**: GitHub, `main` + branch por issue (`<nº da issue>/<descricao-kebab>`) + PR. CI em todo PR.
+
+## 5. Segurança — resumo por camada
+
+| Camada | Medidas |
+|---|---|
+| Site | Access token só em memória, CSP, nada de `dangerouslySetInnerHTML`, textos de usuário sempre como texto |
+| Transporte | HTTPS em tudo, HSTS |
+| API | Autorização no service, validação e limite de corpo, rate limit, CORS fixo, erro sem detalhe interno, logs sem dado pessoal |
+| Sessão | Refresh com hash, rotação e detecção de reuso; cookie `HttpOnly; Secure; SameSite=Strict` restrito a `/v1/auth` |
+| Banco | Usuário da aplicação sem DDL, migrações com outro usuário, backup diário |
+| Container | Imagem distroless sem shell, usuário sem privilégio, segredos só por ambiente |
+| Terceiros | MusicBrainz com fila e timeout; MusicBrainz fora não derruba o resto |

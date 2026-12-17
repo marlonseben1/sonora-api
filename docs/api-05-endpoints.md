@@ -1,0 +1,152 @@
+# Sonora — Endpoints da API (MVP)
+
+> Rascunho v0.2 (2026-12-15). Convenções em `api-03-arquitetura.md` (seção 2.5). O contrato formal é **gerado do código Go** com anotações nos handlers (swaggo); este documento é o mapa para escrever os handlers.
+
+## 1. Como ler
+
+- **Quem**: `público` (sem login: só sistema e o início do login), `cookie` (só o cookie de refresh, rotas de `/v1/auth`), `logado` (`Authorization: Bearer <access token>`), `dono` (logado **e** dono do recurso; conferido no service).
+- Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso. Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
+- JSON em `camelCase` PT-BR; datas com hora em RFC 3339 UTC; `ouvidaEm` em `AAAA-MM-DD`; nota de 1 a 10.
+- Álbum sempre identificado pelo **MBID** do release group.
+- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "tipo", "campos" } }` (seção 9).
+- RF: requisito atendido (`api-02-requisitos.md`).
+
+## 2. Sistema
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| GET | `/healthz` | público | Processo vivo (não toca no banco) | OPS-05 |
+| GET | `/readyz` | público | Banco acessível | OPS-05 |
+
+## 3. Login e sessão (`/v1/auth`, termos técnicos)
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| GET | `/v1/auth/google/iniciar?voltarPara=` | público | Gera `state` + PKCE, guarda em cookie curto assinado e redireciona (302) para o Google. `voltarPara` só aceita caminho relativo do site | AUTH-01 |
+| GET | `/v1/auth/google/retorno?code=&state=` | público | Confere `state`, troca o `code`, valida o ID token, acha ou cria usuário + identidade, cria sessão, grava o cookie `sonora_rt` e redireciona para o site (`/entrar/concluido` ou `/primeiro-acesso`). Conta em exclusão: cancela a exclusão | AUTH-01, AUTH-02 |
+| POST | `/v1/auth/refresh` | cookie | Rotaciona o refresh (cookie novo) e devolve `{ accessToken, expiraEm }`. Refresh já usado → revoga a sessão e `401 sessaoRevogada` | AUTH-03 |
+| POST | `/v1/auth/sair` | cookie | Revoga a sessão atual e apaga o cookie | AUTH-04 |
+| POST | `/v1/auth/sair-de-todos` | logado | Revoga todas as sessões do usuário | AUTH-04 |
+
+O access token de uma sessão revogada continua válido até expirar (no máximo 15 min). É o custo de não consultar o banco em toda requisição; aceitável no MVP.
+
+## 4. Minha conta (`/v1/minha-conta`)
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| GET | `/v1/minha-conta` | logado | `{ id, email, nomeExibicao, nomeUsuario, bio, nomeUsuarioTrocavelEm, primeiroAcessoPendente, termosPendentes[] }` | PERF-01 |
+| POST | `/v1/minha-conta/primeiro-acesso` | logado | `{ nomeUsuario, nomeExibicao, aceites: [{ documento, versao }], declaroIdadeMinima }`. Só funciona uma vez | AUTH-02, AUTH-05 |
+| GET | `/v1/minha-conta/nome-usuario-disponivel?valor=` | logado | `{ disponivel, motivo? }` (`emUso`, `invalido`, `reservado`) |  PERF-02 |
+| PATCH | `/v1/minha-conta` | logado | Altera `nomeExibicao`, `nomeUsuario`, `bio` (só os campos enviados). Nome de usuário só troca 30 dias depois da última escolha, contando o primeiro acesso: antes disso `422` com `trocaNomeUsuarioCedo` e a data liberada | PERF-01 |
+| POST | `/v1/minha-conta/aceites` | logado | Aceita uma versão nova dos termos | AUTH-05 |
+| PUT | `/v1/minha-conta/favoritos` | logado | `{ albuns: [mbid, …] }` com até 4, em ordem. Substitui o top 4 inteiro. Copia do catálogo os álbuns que faltarem | PERF-03 |
+| GET | `/v1/minha-conta/escutas?cursor=&limite=` | logado | Meu diário (mais recente primeiro) | ESC-04 |
+| GET | `/v1/minha-conta/exportacao` | logado | Baixa um JSON com conta, aceites, escutas e top 4 | AUTH-07 |
+| DELETE | `/v1/minha-conta` | logado | `{ confirmacao: "<nomeUsuario>" }`. Agenda a exclusão em 7 dias e revoga as sessões | AUTH-06 |
+
+## 5. Catálogo (`/v1/albuns`)
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| GET | `/v1/albuns/busca?q=&pagina=` | logado | Proxy da busca do MusicBrainz (fila de 1 req/s, cache de 24 h). Só **álbum e EP**. Itens: `{ mbid, titulo, credito, ano, tipoPrimario, tiposSecundarios, capaUrl }`. Nada é gravado no banco | CAT-01, CAT-02 |
+| GET | `/v1/albuns/{mbid}` | logado | Detalhe com faixas. Copia/re-sincroniza do MusicBrainz se preciso. MusicBrainz fora + cópia existente → devolve a cópia | CAT-03, CAT-06 |
+| GET | `/v1/albuns/{mbid}/capa/{250\|500}?v=` | logado | Capa guardada no volume da API. `Cache-Control: private, max-age=31536000`. `404` se ainda não foi guardada | CAT-03 |
+| GET | `/v1/albuns/{mbid}/minhas-escutas` | logado | `{ notaAtual, escutas: [...] }` do usuário para esse álbum | CAT-04, ESC-06 |
+
+Capas: todo objeto de álbum traz `capaUrl`, e o site usa só ela. Álbum copiado com capa guardada → `/v1/albuns/{mbid}/capa/250?v=…` (a de 500 px troca o tamanho no caminho). Álbum ainda não copiado ou com download pendente (como na busca) → URL do Cover Art Archive (`https://coverartarchive.org/release-group/{mbid}/front-250`). Sem capa → `null`, e o site mostra o placeholder. A rota da capa exige login: o site baixa a imagem com o token e mostra como `blob`; só a URL do Cover Art Archive vai num `<img>` comum.
+
+## 6. Escutas (`/v1/escutas`)
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| POST | `/v1/escutas` | logado | `{ albumMbid, ouvidaEm, nota, comentario? }` → `201` com a escuta. **Nota obrigatória** (1–10), comentário até 500. Copia o álbum se ainda não existir | ESC-01, ESC-02 |
+| PATCH | `/v1/escutas/{id}` | dono | Altera `ouvidaEm`, `nota`, `comentario` (`null` limpa só o comentário; a nota não pode ficar vazia) | ESC-03 |
+| DELETE | `/v1/escutas/{id}` | dono | Exclui. `204` | ESC-03 |
+
+Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`**, igual a uma que não existe (não revela que existe).
+
+## 7. Perfis (`/v1/perfis`, só logado)
+
+| Método | Rota | Quem | O que faz | RF |
+|---|---|---|---|---|
+| GET | `/v1/perfis/{nomeUsuario}` | logado | `{ nomeExibicao, nomeUsuario, bio, favoritos[4], estatisticas, escutasRecentes[8], ehVoce }`. **Sem e-mail.** Conta em exclusão ou sem primeiro acesso → `404` | PERF-04, PERF-05 |
+| GET | `/v1/perfis/{nomeUsuario}/escutas?cursor=&limite=` | logado | Diário de outra pessoa, só leitura | ESC-05 |
+
+`ehVoce` é `true` quando o perfil é de quem chamou (o site usa para mostrar "Editar perfil"). Sem login, o site manda para `/entrar?voltarPara=/@usuario`.
+
+## 8. Formato de alguns objetos
+
+```json
+// Escuta
+{ "id": "0193…", "album": { "mbid": "…", "titulo": "Clube da Esquina", "credito": "Milton Nascimento & Lô Borges", "ano": 1972,
+             "capaUrl": "/v1/albuns/…/capa/250?v=1765836600" },
+  "ouvidaEm": "2026-12-15", "nota": 9, "comentario": "…", "criadoEm": "2026-12-15T22:10:00Z", "atualizadoEm": "…" }
+
+// Estatísticas
+{ "totalEscutas": 70, "media": 3.8, "distribuicao": [0, 1, 0, 2, 3, 5, 14, 20, 15, 10] }   // índice 0 = nota 1 (½ estrela)
+
+// Página com cursor
+{ "itens": [ … ], "proximoCursor": "MjAyNi0xMi0xNXwwMTkz…" }   // null = acabou
+```
+
+## 9. Erros (envelope do projeto de referência)
+
+```json
+{ "erro": { "codigo": "validacao", "mensagem": "Confira os campos destacados.", "tipo": 0,
+            "campos": { "nomeUsuario": "reservado", "bio": "muitoLongo" } } }
+```
+
+- `codigo`: estável, camelCase; é o que o site usa (mapa `codigo → texto` no `normalize`). `mensagem`: texto de apoio, nunca detalhe interno.
+- `tipo`: `0` erro, `1` aviso, `2` serviço externo (ex.: MusicBrainz).
+- `campos`: só em `validacao`; o site chama `setError` do React Hook Form para cada campo.
+
+| Status | `codigo` | Quando |
+|---|---|---|
+| 400 | `requisicaoInvalida` | JSON malformado, campo desconhecido, corpo acima de 64 KB |
+| 401 | `naoAutenticado` | Sem token ou token inválido/expirado (o site tenta o refresh) |
+| 401 | `sessaoRevogada` | Refresh de sessão revogada, expirada ou com reuso detectado |
+| 403 | `primeiroAcessoPendente` | Rota que exige nome de usuário escolhido |
+| 403 | `termosPendentes` | Versão nova dos termos não aceita |
+| 403 | `origemNaoPermitida` | `Origin` fora da lista nas rotas com cookie |
+| 404 | `albumNaoEncontrado` | MBID inexistente no MusicBrainz |
+| 404 | `escutaNaoEncontrada` | Não existe **ou** não é sua |
+| 404 | `perfilNaoEncontrado` | Nome de usuário inexistente, conta em exclusão |
+| 409 | `nomeUsuarioEmUso` | Nome já escolhido por outra pessoa |
+| 409 | `primeiroAcessoJaConcluido` | Repetiu o primeiro acesso |
+| 422 | `validacao` | Erros por campo em `campos` (`obrigatorio`, `muitoLongo`, `foraDoIntervalo`, `dataNoFuturo`, `nomeUsuarioInvalido`, `reservado`, `trocaNomeUsuarioCedo`, `favoritoRepetido`, `favoritosDemais`, `confirmacaoIncorreta`) |
+| 429 | `limiteRequisicoes` | Rate limit (com `Retry-After`) |
+| 503 | `catalogoIndisponivel` | MusicBrainz fora ou fila cheia, sem cópia local (`tipo: 2`) |
+| 500 | `erroInterno` | Qualquer outro. Detalhe só no log, com o `requestId` |
+
+## 10. Limites de uso (rate limit; em memória)
+
+| Rota | Limite |
+|---|---|
+| `/v1/auth/google/*` | 10/min por IP |
+| `/v1/auth/refresh` | 30/min por IP |
+| `/v1/albuns/busca` | 30/min por usuário (além da fila global de 1 req/s ao MusicBrainz) |
+| `/v1/albuns/{mbid}` | 60/min por usuário |
+| Escritas (`POST`/`PATCH`/`PUT`/`DELETE`) | 60/min por usuário |
+| `/v1/perfis/*` | 120/min por usuário |
+| `/v1/minha-conta/exportacao` | 5/dia por usuário |
+| `/v1/albuns/{mbid}/capa/*` | 600/min por usuário (o cache do navegador e do service worker absorve a maior parte) |
+
+## 11. Checklist de autorização (vira teste de service)
+
+- [ ] `PATCH`/`DELETE /v1/escutas/{id}` de outro usuário → `404`, e a escuta continua igual.
+- [ ] `POST /v1/escutas` ignora qualquer `usuarioId` no corpo (campo desconhecido → `400`).
+- [ ] `PUT /v1/minha-conta/favoritos` só mexe no top 4 de quem chamou.
+- [ ] `GET /v1/perfis/{nomeUsuario}` nunca devolve e-mail, `id` interno de usuário ou `exclusaoAgendadaEm`.
+- [ ] Perfil de conta em exclusão → `404` no perfil e no diário.
+- [ ] `/v1/perfis/*` sem login → `401`.
+- [ ] Usuário sem primeiro acesso → `403` em escutas, catálogo e favoritos.
+- [ ] Refresh já usado → `401 sessao_revogada` **e** a sessão inteira fica revogada (o refresh mais novo também deixa de funcionar).
+- [ ] `voltarPara` com URL absoluta ou `//outro.site` é ignorado (sem open redirect).
+- [ ] `state` errado ou ausente no retorno do Google → erro, sem criar sessão.
+- [ ] Rotas com cookie rejeitam `Origin` fora da lista.
+- [ ] Nota ausente ou fora de 1–10, `ouvidaEm` no futuro e comentário acima de 500 → `422`.
+- [ ] Trocar o nome de usuário antes de 30 dias da última escolha → `422 trocaNomeUsuarioCedo`.
+
+## 12. Resumo
+
+**~24** rotas no MVP: 2 de sistema, 5 de login e sessão, 9 de minha conta, 3 de catálogo, 3 de escutas e 2 de perfis.
