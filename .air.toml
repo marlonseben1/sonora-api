@@ -1,0 +1,13 @@
+# Configuração do air (make dev): recompila e reinicia a API ao salvar um .go ou .sql.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/api ./cmd/api"
+  entrypoint = ["./tmp/api"]
+  include_ext = ["go", "sql"]
+  exclude_dir = ["tmp", "bin", "docs", "deploy"]
+  delay = 500
+
+[misc]
+  clean_on_exit = true

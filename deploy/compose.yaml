@@ -1,0 +1,21 @@
+# Postgres de dev. Uso: make db (lê as senhas do .env da raiz).
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina no .env}
+      SONORA_OWNER_PASSWORD: ${SONORA_OWNER_PASSWORD:?defina no .env}
+      SONORA_APP_PASSWORD: ${SONORA_APP_PASSWORD:?defina no .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres:

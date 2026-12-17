@@ -25,7 +25,7 @@ técnica a longo prazo e coerência entre os dois repos.
   opaco rotativo em cookie `HttpOnly` restrito a `/v1/auth`
 - Catálogo MusicBrainz com proxy, fila de 1 req/s e cópia local sob demanda; capas direto do Cover
   Art Archive no navegador
-- Erros no envelope `{ erro: { codigo, mensagem, tipo, campos } }`
+- Erros no envelope `{ erro: { codigo, mensagem, campos } }`
 - OpenAPI gerado do código (swaggo); o site gera os tipos a partir dele
 - **Sem Redis, fila ou worker no MVP** (uma instância; rate limit e cache em memória)
 - Só online no MVP; testes só de service
