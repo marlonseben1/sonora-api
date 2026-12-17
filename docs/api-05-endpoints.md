@@ -8,7 +8,7 @@
 - Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso. Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
 - JSON em `camelCase` PT-BR; datas com hora em RFC 3339 UTC; `ouvidaEm` em `AAAA-MM-DD`; nota de 1 a 10.
 - Álbum sempre identificado pelo **MBID** do release group.
-- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "tipo", "campos" } }` (seção 9).
+- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "campos" } }` (seção 9).
 - RF: requisito atendido (`api-02-requisitos.md`).
 
 ## 2. Sistema
@@ -92,12 +92,12 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 ## 9. Erros (envelope do projeto de referência)
 
 ```json
-{ "erro": { "codigo": "validacao", "mensagem": "Confira os campos destacados.", "tipo": 0,
+{ "erro": { "codigo": "validacao", "mensagem": "Confira os campos destacados.",
             "campos": { "nomeUsuario": "reservado", "bio": "muitoLongo" } } }
 ```
 
 - `codigo`: estável, camelCase; é o que o site usa (mapa `codigo → texto` no `normalize`). `mensagem`: texto de apoio, nunca detalhe interno.
-- `tipo`: `0` erro, `1` aviso, `2` serviço externo (ex.: MusicBrainz).
+- Sem campo de tipo ou gravidade: o site decide como mostrar (erro, aviso, serviço fora) pelo `codigo` e pelo status HTTP. Se um dia houver resposta com erro por item, onde o status não basta, o campo entra nessa resposta.
 - `campos`: só em `validacao`; o site chama `setError` do React Hook Form para cada campo.
 
 | Status | `codigo` | Quando |
@@ -115,7 +115,7 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 | 409 | `primeiroAcessoJaConcluido` | Repetiu o primeiro acesso |
 | 422 | `validacao` | Erros por campo em `campos` (`obrigatorio`, `muitoLongo`, `foraDoIntervalo`, `dataNoFuturo`, `nomeUsuarioInvalido`, `reservado`, `trocaNomeUsuarioCedo`, `favoritoRepetido`, `favoritosDemais`, `confirmacaoIncorreta`) |
 | 429 | `limiteRequisicoes` | Rate limit (com `Retry-After`) |
-| 503 | `catalogoIndisponivel` | MusicBrainz fora ou fila cheia, sem cópia local (`tipo: 2`) |
+| 503 | `catalogoIndisponivel` | MusicBrainz fora ou fila cheia, sem cópia local |
 | 500 | `erroInterno` | Qualquer outro. Detalhe só no log, com o `requestId` |
 
 ## 10. Limites de uso (rate limit; em memória)

@@ -60,7 +60,7 @@ importa um domínio. O tipo `Ator` (quem está chamando) mora em `platform/ator`
 - **Autorização sempre no service**, nunca só no handler. Recurso de outra pessoa responde como se
   não existisse (`404 escutaNaoEncontrada`).
 - **Rejeitar campos desconhecidos** no JSON (`DisallowUnknownFields`).
-- Erros no envelope `{ "erro": { "codigo", "mensagem", "tipo", "campos" } }`. `codigo`
+- Erros no envelope `{ "erro": { "codigo", "mensagem", "campos" } }`. `codigo`
   estável em camelCase; nunca devolver a mensagem crua do Go, do GORM ou do Postgres.
 - Toda consulta recebe `ctx` da requisição.
 - Datas com hora em UTC (`timestamptz`); `ouvidaEm` é `date`.

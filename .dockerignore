@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+tmp
+bin
+docs
+deploy
+.claude
+.github

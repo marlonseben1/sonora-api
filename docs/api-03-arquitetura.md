@@ -39,13 +39,13 @@
 | HTTP | `github.com/gin-gonic/gin` | Roteador, middlewares, binding e validação |
 | Banco | `gorm.io/gorm` + `gorm.io/driver/postgres` (usa `pgx` por baixo) | Consultas. **Sem `AutoMigrate`** |
 | Migrações | `github.com/pressly/goose/v3` | Arquivos `.sql` em `db/migrations/`, embutidos no binário|
-| Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável |
+| Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável. Lista na §2.7 |
 | Tokens | `github.com/golang-jwt/jwt/v5` | Access token (JWT)|
 | Google | `golang.org/x/oauth2` + validação do ID token ||
 | IDs | `github.com/google/uuid` (UUIDv7) ||
 | Logs | `log/slog` (biblioteca padrão) | JSON em produção |
 | Testes | `testing` (biblioteca padrão), só services com repositórios falsos | |
-| Contrato | `github.com/swaggo/swag` + `gin-swagger` | Conferir no scaffold: v1 gera Swagger 2.0, o site precisa de OpenAPI 3 (usar v2 ou converter) |
+| Contrato | `github.com/swaggo/swag` v1 + `gin-swagger` + `github.com/getkin/kin-openapi` | O swag v1 gera Swagger 2.0, mas o `openapi-typescript` do site só lê OpenAPI 3. O `cmd/openapi3` converte para `docs/swagger/openapi.json` (OpenAPI 3.0) no `make swagger`. Trocar pelo swag v2, que gera OpenAPI 3 direto, quando ele sair estável (em 2026-12 estava em `v2.0.0-rc6` e o `gin-swagger` ainda dependia do v1) |
 | Lint | `golangci-lint` ||
 
 Versões: sempre a mais recente estável no momento do scaffold (Go 1.27 já instalado).
@@ -54,8 +54,10 @@ Versões: sempre a mais recente estável no momento do scaffold (Go 1.27 já ins
 
 ```
 sonora-api/
-├── docs/swagger/                 # gerado pelo swag a partir das anotações (não editar à mão)
-├── cmd/api/main.go               # sobe o servidor; subcomando "migrate"
+├── docs/swagger/openapi.json     # gerado por make swagger (não editar à mão); o site gera os tipos daqui
+├── cmd/
+│   ├── api/main.go               # sobe o servidor; subcomandos "migrate" e "health"
+│   └── openapi3/main.go          # converte o Swagger 2.0 do swag em OpenAPI 3.0
 ├── internal/
 │   ├── platform/                 # infraestrutura sem regra de negócio
 │   │   ├── config/               # ambiente → struct; falha no boot se faltar algo
@@ -72,10 +74,11 @@ sonora-api/
 │   └── perfis/                   # leitura (só logado): /perfis/{nomeUsuario} e o diário da pessoa
 ├── db/migrations/                # goose: 00001_schema_inicial.sql, ...
 ├── deploy/
-│   └── compose.yaml              # Postgres de dev (e depois o de produção)
+│   ├── compose.yaml              # Postgres de dev (e depois o de produção)
+│   └── postgres-init/            # cria sonora_owner, sonora_app e o banco no primeiro boot
 ├── docs/                         # estes documentos
 ├── Dockerfile                    # multi-stage
-├── Makefile                      # make dev, make test, make lint, make migrate
+├── Makefile                      # make db, dev, test, lint, swagger, migrate
 ├── go.mod
 └── .env.example
 ```
@@ -158,9 +161,12 @@ Capa:     ao copiar o álbum ─▶ fila de capas (uma por vez, em segundo plano
 
 - Base `/v1`, JSON em `camelCase` PT-BR (`nomeExibicao`, `ouvidaEm`), datas em RFC 3339 UTC; datas sem hora (`ouvidaEm`) em `AAAA-MM-DD`.
 - Paginação por cursor (`?cursor=&limite=`) nas listas que crescem.
-- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "tipo", "campos" } }` (códigos no doc api-05).
+- Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "campos" } }` (códigos no doc api-05).
 - `X-Request-Id` em toda resposta.
 - CORS com lista fixa; `Cache-Control: no-store` nas respostas autenticadas.
+
+- `GET /healthz` e `GET /readyz` ficam **fora do `/v1`**, em inglês e fora do Swagger: quem chama é a infraestrutura (Docker, monitor), não o site, e a resposta não muda com a versão da API.
+- Swagger só em dev (`APP_ENV=dev`): a interface em `/swagger/index.html` e o contrato em `/openapi.json`. Em produção as duas rotas não existem; o site lê o `docs/swagger/openapi.json` do repo.
 
 ### 2.6 Docker (multi-stage)
 
@@ -179,12 +185,25 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/api /api
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/api", "health"]
 ENTRYPOINT ["/api"]
 ```
 
 - `CGO_ENABLED=0` gera um binário estático (não depende de bibliotecas do sistema), por isso roda numa imagem sem nada.
 - As migrações vão **dentro do binário** (`embed`), então a imagem final não precisa de arquivos extras.
-- Resultado esperado: imagem de ~15–25 MB.
+- Sem shell nem `curl` na imagem, o `HEALTHCHECK` usa o subcomando `api health`, que chama `/healthz` no localhost e sai com 0 ou 1.
+- Tamanho medido no scaffold: ~54 MB descompactada (a estimativa inicial era 15–25 MB). A interface do Swagger embutida pelo `gin-swagger` entra no binário mesmo sem ser servida em produção.
+
+### 2.7 Variáveis de ambiente
+
+| Variável | Obrigatória | Para quê |
+|---|---|---|
+| `APP_ENV` | sim | `dev` ou `prod`. Em `dev` lê o `.env`, loga em texto e serve o Swagger; em `prod` loga em JSON |
+| `PORT` | não (8080) | Porta HTTP |
+| `DATABASE_URL` | sim, no servidor | Conexão como `sonora_app` (sem DDL) |
+| `MIGRATIONS_DATABASE_URL` | sim, no `api migrate` | Conexão como `sonora_owner`. O servidor nunca lê essa variável, então o container da API em produção não precisa da senha de quem tem DDL |
+
+`.env.example` tem os valores de dev, incluindo as senhas do Postgres de `deploy/compose.yaml`.
 
 ## 3. Site (`sonora-web`)
 

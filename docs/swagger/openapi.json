@@ -1,0 +1,16 @@
+{
+  "components": {},
+  "info": {
+    "contact": {},
+    "description": "API da Sonora, um diário de álbuns.",
+    "title": "Sonora API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.0.3",
+  "paths": {},
+  "servers": [
+    {
+      "url": "/v1"
+    }
+  ]
+}
