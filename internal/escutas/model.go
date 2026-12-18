@@ -64,11 +64,28 @@ type NoAlbum struct {
 	Escutas   []Escuta `json:"escutas"`
 } //	@name	EscutasDoAlbum
 
+// Estatisticas resume as escutas de uma pessoa. Cada escuta conta, inclusive as repetidas do
+// mesmo álbum.
+type Estatisticas struct {
+	TotalEscutas int `json:"totalEscutas"`
+	// Média das notas em estrelas, com uma casa (3.5 = três estrelas e meia); null sem escutas.
+	Media *float64 `json:"media" extensions:"x-nullable" example:"3.8"`
+	// Escutas por nota: a 1ª posição é ½ estrela e a 10ª, 5 estrelas.
+	Distribuicao []int `json:"distribuicao"`
+} //	@name	Estatisticas
+
+// ContagemNota é quantas escutas de uma pessoa têm uma nota.
+type ContagemNota struct {
+	Nota       int `gorm:"column:nota"`
+	Quantidade int `gorm:"column:quantidade"`
+}
+
 var (
 	// errEscutaNaoEncontrada vale tanto para a escuta que não existe quanto para a de outra
 	// pessoa: a resposta não revela que a escuta existe.
 	errEscutaNaoEncontrada = errors.New("escuta não encontrada")
-	errCursorInvalido      = errors.New("cursor inválido")
+	// ErrCursorInvalido é o cursor de página que não veio de um proximoCursor (adulterado).
+	ErrCursorInvalido = errors.New("cursor inválido")
 )
 
 // mudanca são as colunas que um PATCH grava; ponteiro nil (ou comentarioMuda false) quer

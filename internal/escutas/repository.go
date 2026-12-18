@@ -108,3 +108,16 @@ func (r *Repository) DoAlbum(ctx context.Context, usuarioID, albumMBID uuid.UUID
 	}
 	return linhas, nil
 }
+
+// ContagemPorNota conta as escutas da pessoa por nota; notas sem escuta não aparecem.
+func (r *Repository) ContagemPorNota(ctx context.Context, usuarioID uuid.UUID) ([]ContagemNota, error) {
+	var contagens []ContagemNota
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT nota, count(*) AS quantidade FROM escutas
+		WHERE usuario_id = ?
+		GROUP BY nota`, usuarioID).Scan(&contagens).Error
+	if err != nil {
+		return nil, fmt.Errorf("contar escutas por nota: %w", err)
+	}
+	return contagens, nil
+}

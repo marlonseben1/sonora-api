@@ -323,6 +323,27 @@
         },
         "type": "object"
       },
+      "Estatisticas": {
+        "properties": {
+          "distribuicao": {
+            "description": "Escutas por nota: a 1ª posição é ½ estrela e a 10ª, 5 estrelas.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "media": {
+            "description": "Média das notas em estrelas, com uma casa (3.5 = três estrelas e meia); null sem escutas.",
+            "example": 3.8,
+            "nullable": true,
+            "type": "number"
+          },
+          "totalEscutas": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Faixa": {
         "properties": {
           "disco": {
@@ -415,6 +436,40 @@
           "proximoCursor": {
             "description": "Vai no ?cursor= da próxima página; null quando acabou.",
             "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Perfil": {
+        "properties": {
+          "bio": {
+            "type": "string"
+          },
+          "ehVoce": {
+            "description": "EhVoce diz se o perfil é de quem chamou (o site mostra \"Editar perfil\").",
+            "type": "boolean"
+          },
+          "escutasRecentes": {
+            "description": "As escutas mais recentes, na ordem do diário (até 8).",
+            "items": {
+              "$ref": "#/components/schemas/Escuta"
+            },
+            "type": "array"
+          },
+          "estatisticas": {
+            "$ref": "#/components/schemas/Estatisticas"
+          },
+          "favoritos": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumFavorito"
+            },
+            "type": "array"
+          },
+          "nomeExibicao": {
+            "type": "string"
+          },
+          "nomeUsuario": {
             "type": "string"
           }
         },
@@ -1739,6 +1794,199 @@
         "summary": "Conclui o primeiro acesso",
         "tags": [
           "minha-conta"
+        ]
+      }
+    },
+    "/perfis/{nomeUsuario}": {
+      "get": {
+        "description": "Cabeçalho, top 4 (em ordem, sem buracos), estatísticas e as 8 escutas mais recentes. Nunca traz e-mail. Maiúsculas no nome de usuário são ignoradas. ehVoce é true no próprio perfil.",
+        "parameters": [
+          {
+            "description": "Nome de usuário",
+            "in": "path",
+            "name": "nomeUsuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Perfil"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "perfilNaoEncontrado (nome que ninguém usa ou conta em exclusão)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Perfil de uma pessoa",
+        "tags": [
+          "perfis"
+        ]
+      }
+    },
+    "/perfis/{nomeUsuario}/escutas": {
+      "get": {
+        "description": "As escutas dela da mais recente para a mais antiga, só leitura, com as mesmas páginas do meu diário: para a próxima, mande o proximoCursor da anterior em cursor; null quer dizer que acabou.",
+        "parameters": [
+          {
+            "description": "Nome de usuário",
+            "in": "path",
+            "name": "nomeUsuario",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "proximoCursor da página anterior",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Escutas por página",
+            "in": "query",
+            "name": "limite",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaEscutas"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida (cursor adulterado)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "perfilNaoEncontrado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: limite (foraDoIntervalo)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Diário de uma pessoa",
+        "tags": [
+          "perfis"
         ]
       }
     }

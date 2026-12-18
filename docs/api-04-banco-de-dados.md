@@ -187,11 +187,12 @@ LIMIT 1;
 **Estatísticas do perfil** (calculadas na hora; com o índice acima é barato no MVP):
 
 ```sql
-SELECT count(*) AS total,
-       avg(nota) / 2.0 AS media,           -- em estrelas
-       count(*) FILTER (WHERE nota = 1) AS n1, ..., count(*) FILTER (WHERE nota = 10) AS n10
-FROM escutas WHERE usuario_id = $1;
+SELECT nota, count(*) AS quantidade
+FROM escutas WHERE usuario_id = $1
+GROUP BY nota;
 ```
+
+O service monta a distribuição (10 posições, de ½ a 5 estrelas), o total e a média em estrelas com uma casa a partir dessas contagens.
 
 Se ficar caro com o crescimento, vira uma tabela de contadores atualizada no registro (não no MVP).
 

@@ -123,6 +123,20 @@ func (r *repoFalso) Diario(_ context.Context, usuarioID uuid.UUID, depoisDe *cur
 	return lista[:min(limite, len(lista))], nil
 }
 
+func (r *repoFalso) ContagemPorNota(_ context.Context, usuarioID uuid.UUID) ([]ContagemNota, error) {
+	porNota := map[int]int{}
+	for _, e := range r.escutas {
+		if e.l.UsuarioID == usuarioID {
+			porNota[e.l.Nota]++
+		}
+	}
+	var contagens []ContagemNota
+	for nota, n := range porNota {
+		contagens = append(contagens, ContagemNota{Nota: nota, Quantidade: n})
+	}
+	return contagens, nil
+}
+
 func (r *repoFalso) DoAlbum(_ context.Context, usuarioID, albumMBID uuid.UUID) ([]Registro, error) {
 	return r.ordenadas(usuarioID, func(e *escutaFalsa) bool { return e.album.MBID == albumMBID }), nil
 }
@@ -458,7 +472,7 @@ func TestDiarioEntradaInvalida(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"%%%", "c2VtLWJhcnJh", cursor{ouvidaEm: agoraTeste, id: uuid.New()}.texto() + "x"} {
-		if _, err := s.Diario(t.Context(), ana, c, ""); !errors.Is(err, errCursorInvalido) {
+		if _, err := s.Diario(t.Context(), ana, c, ""); !errors.Is(err, ErrCursorInvalido) {
 			t.Fatalf("cursor %q: erro = %v", c, err)
 		}
 	}
@@ -487,5 +501,59 @@ func TestDoAlbum(t *testing.T) {
 
 	if _, err := s.DoAlbum(t.Context(), ana, "nao-e-uuid"); !errors.Is(err, catalogo.ErrAlbumNaoEncontrado) {
 		t.Fatalf("mbid inválido: erro = %v", err)
+	}
+}
+
+func TestEstatisticas(t *testing.T) {
+	s, _, _ := novoServiceTeste()
+
+	e, err := s.Estatisticas(t.Context(), ana.UsuarioID)
+	if err != nil || e.TotalEscutas != 0 || e.Media != nil || !reflect.DeepEqual(e.Distribuicao, make([]int, 10)) {
+		t.Fatalf("sem escutas: %+v, erro = %v", e, err)
+	}
+
+	// 7 e 8 dão 3,75 estrelas: arredonda para 3,8. As repetidas do mesmo álbum contam.
+	registrar(t, s, ana, clube, "2026-01-10", 7)
+	registrar(t, s, ana, clube, "2026-02-10", 8)
+	registrar(t, s, bia, abbey, "2026-02-10", 1)
+	e, err = s.Estatisticas(t.Context(), ana.UsuarioID)
+	if err != nil || e.TotalEscutas != 2 || *e.Media != 3.8 {
+		t.Fatalf("estatísticas: %+v, erro = %v", e, err)
+	}
+	if want := []int{0, 0, 0, 0, 0, 0, 1, 1, 0, 0}; !reflect.DeepEqual(e.Distribuicao, want) {
+		t.Errorf("distribuição %v, esperava %v", e.Distribuicao, want)
+	}
+
+	// 7, 8 e 8: 23/3/2 = 3,833… → 3,8. Com 1 e 10 nas pontas: (23+1+10)/5/2 = 3,4.
+	registrar(t, s, ana, abbey, "2026-03-10", 8)
+	if e, _ = s.Estatisticas(t.Context(), ana.UsuarioID); *e.Media != 3.8 {
+		t.Errorf("média %v, esperava 3.8", *e.Media)
+	}
+	registrar(t, s, ana, abbey, "2026-04-10", 1)
+	registrar(t, s, ana, abbey, "2026-05-10", 10)
+	e, _ = s.Estatisticas(t.Context(), ana.UsuarioID)
+	if *e.Media != 3.4 || e.Distribuicao[0] != 1 || e.Distribuicao[9] != 1 || e.TotalEscutas != 5 {
+		t.Errorf("com as pontas: %+v", e)
+	}
+}
+
+func TestRecentesEDiarioDe(t *testing.T) {
+	s, _, _ := novoServiceTeste()
+	for _, d := range []string{"2026-01-01", "2026-03-01", "2026-02-01"} {
+		registrar(t, s, ana, clube, d, 6)
+	}
+	registrar(t, s, bia, abbey, "2026-12-01", 2)
+
+	recentes, err := s.Recentes(t.Context(), ana.UsuarioID, 2)
+	if err != nil || len(recentes) != 2 || recentes[0].OuvidaEm != "2026-03-01" || recentes[1].OuvidaEm != "2026-02-01" {
+		t.Fatalf("recentes: %+v, erro = %v", recentes, err)
+	}
+	if recentes, _ = s.Recentes(t.Context(), uuid.New(), 8); recentes == nil || len(recentes) != 0 {
+		t.Errorf("sem escutas deveria vir lista vazia, veio %#v", recentes)
+	}
+
+	p, err := s.DiarioDe(t.Context(), bia.UsuarioID, "", "")
+	if err != nil || len(p.Itens) != 1 || p.Itens[0].Album.Titulo != "Abbey Road" {
+		t.Fatalf("diário da bia: %+v, erro = %v", p, err)
 	}
 }

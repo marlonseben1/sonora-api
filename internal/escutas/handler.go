@@ -163,7 +163,7 @@ func (h *Handler) responderErro(c *gin.Context, err error) {
 			Codigo:   "escutaNaoEncontrada",
 			Mensagem: "Escuta não encontrada.",
 		})
-	case errors.Is(err, errCursorInvalido):
+	case errors.Is(err, ErrCursorInvalido):
 		httpx.AbortarComErro(c, http.StatusBadRequest, httpx.ErroRequisicaoInvalida)
 	case errors.Is(err, catalogo.ErrAlbumNaoEncontrado):
 		httpx.AbortarComErro(c, http.StatusNotFound, httpx.Erro{
