@@ -5,7 +5,7 @@
 ## 1. Como ler
 
 - **Quem**: `público` (sem login: só sistema e o início do login), `cookie` (só o cookie de refresh, rotas de `/v1/auth`), `logado` (`Authorization: Bearer <access token>`), `dono` (logado **e** dono do recurso; conferido no service).
-- Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso. Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
+- Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso e `POST /v1/auth/sair-de-todos` (derrubar as próprias sessões nunca fica bloqueado). Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
 - JSON em `camelCase` PT-BR; datas com hora em RFC 3339 UTC; `ouvidaEm` em `AAAA-MM-DD`; nota de 1 a 10.
 - Álbum sempre identificado pelo **MBID** do release group.
 - Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "campos" } }` (seção 9).
@@ -44,11 +44,11 @@ Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
 
 | Método | Rota | Quem | O que faz | RF |
 |---|---|---|---|---|
-| GET | `/v1/minha-conta` | logado | `{ id, email, nomeExibicao, nomeUsuario, bio, nomeUsuarioTrocavelEm, primeiroAcessoPendente, termosPendentes[] }` | PERF-01 |
-| POST | `/v1/minha-conta/primeiro-acesso` | logado | `{ nomeUsuario, nomeExibicao, aceites: [{ documento, versao }], declaroIdadeMinima }`. Só funciona uma vez | AUTH-02, AUTH-05 |
+| GET | `/v1/minha-conta` | logado | `{ id, email, nomeExibicao, nomeUsuario, bio, nomeUsuarioTrocavelEm, primeiroAcessoPendente, termosPendentes: [{ documento, versao }], nomeUsuarioSugerido? }`. `termosPendentes` traz as versões vigentes ainda não aceitas (é o que o site manda de volta nos aceites). `nomeUsuarioSugerido` só vem com o primeiro acesso pendente e não reserva o nome | PERF-01, AUTH-09 |
+| POST | `/v1/minha-conta/primeiro-acesso` | logado | `{ nomeUsuario, nomeExibicao, aceites: [{ documento, versao }], declaroIdadeMinima }`. Os aceites precisam cobrir a versão vigente dos dois documentos; `declaroIdadeMinima: true` é a pessoa declarando ter **18 anos ou mais** (não é gravado: sem ele, o primeiro acesso não conclui). Devolve a conta, como o `GET`. Só funciona uma vez | AUTH-02, AUTH-05 |
 | GET | `/v1/minha-conta/nome-usuario-disponivel?valor=` | logado | `{ disponivel, motivo? }` (`emUso`, `invalido`, `reservado`) |  PERF-02 |
 | PATCH | `/v1/minha-conta` | logado | Altera `nomeExibicao`, `nomeUsuario`, `bio` (só os campos enviados). Nome de usuário só troca 30 dias depois da última escolha, contando o primeiro acesso: antes disso `422` com `trocaNomeUsuarioCedo` e a data liberada | PERF-01 |
-| POST | `/v1/minha-conta/aceites` | logado | Aceita uma versão nova dos termos | AUTH-05 |
+| POST | `/v1/minha-conta/aceites` | logado | `{ aceites: [{ documento, versao }] }`. Aceita versões novas dos documentos; só a versão vigente é aceita (`422` com `aceites: obrigatorio` para as outras). `204` | AUTH-05 |
 | PUT | `/v1/minha-conta/favoritos` | logado | `{ albuns: [mbid, …] }` com até 4, em ordem. Substitui o top 4 inteiro. Copia do catálogo os álbuns que faltarem | PERF-03 |
 | GET | `/v1/minha-conta/escutas?cursor=&limite=` | logado | Meu diário (mais recente primeiro) | ESC-04 |
 | GET | `/v1/minha-conta/exportacao` | logado | Baixa um JSON com conta, aceites, escutas e top 4 | AUTH-07 |
@@ -123,7 +123,7 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 | 404 | `perfilNaoEncontrado` | Nome de usuário inexistente, conta em exclusão |
 | 409 | `nomeUsuarioEmUso` | Nome já escolhido por outra pessoa |
 | 409 | `primeiroAcessoJaConcluido` | Repetiu o primeiro acesso |
-| 422 | `validacao` | Erros por campo em `campos` (`obrigatorio`, `muitoLongo`, `foraDoIntervalo`, `dataNoFuturo`, `nomeUsuarioInvalido`, `reservado`, `trocaNomeUsuarioCedo`, `favoritoRepetido`, `favoritosDemais`, `confirmacaoIncorreta`) |
+| 422 | `validacao` | Erros por campo em `campos` (`obrigatorio`, `muitoLongo`, `caractereInvalido`, `foraDoIntervalo`, `dataNoFuturo`, `nomeUsuarioInvalido`, `reservado`, `trocaNomeUsuarioCedo`, `favoritoRepetido`, `favoritosDemais`, `confirmacaoIncorreta`) |
 | 429 | `limiteRequisicoes` | Rate limit (com `Retry-After`) |
 | 503 | `catalogoIndisponivel` | MusicBrainz fora ou fila cheia, sem cópia local |
 | 500 | `erroInterno` | Qualquer outro. Detalhe só no log, com o `requestId` |

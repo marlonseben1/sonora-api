@@ -2,15 +2,21 @@ package usuarios
 
 import (
 	"context"
+	"errors"
+	"reflect"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/marlonseben1/sonora-api/internal/platform/ator"
 )
 
 type repoFalso struct {
 	usuarios    map[uuid.UUID]*Usuario
 	identidades []*Identidade
+	aceites     []AceiteTermo
 	// criarFalhaUmaVez simula outra request criando a mesma conta antes desta.
 	criarFalhaUmaVez *Usuario
 }
@@ -29,10 +35,71 @@ func (r *repoFalso) BuscarPorIdentidade(_ context.Context, provedor, sub string)
 }
 
 func (r *repoFalso) RegistrarLogin(_ context.Context, usuarioID, identidadeID uuid.UUID, email string, _ time.Time) error {
+	r.usuarios[usuarioID].Email = email
 	r.usuarios[usuarioID].ExclusaoAgendadaEm = nil
 	for _, idt := range r.identidades {
 		if idt.ID == identidadeID {
 			idt.Email = email
+		}
+	}
+	return nil
+}
+
+func (r *repoFalso) BuscarPorID(_ context.Context, id uuid.UUID) (Usuario, bool, error) {
+	u, ok := r.usuarios[id]
+	if !ok {
+		return Usuario{}, false, nil
+	}
+	return *u, true, nil
+}
+
+func (r *repoFalso) Aceites(_ context.Context, usuarioID uuid.UUID) ([]AceiteTermo, error) {
+	var lista []AceiteTermo
+	for _, ac := range r.aceites {
+		if ac.UsuarioID == usuarioID {
+			lista = append(lista, ac)
+		}
+	}
+	return lista, nil
+}
+
+func (r *repoFalso) NomeUsuarioEmUso(_ context.Context, nome string) (bool, error) {
+	for _, u := range r.usuarios {
+		if u.NomeUsuario != nil && *u.NomeUsuario == nome {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *repoFalso) ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.UUID, nomeUsuario, nomeExibicao string, aceites []AceiteTermo, agora time.Time) error {
+	u, ok := r.usuarios[usuarioID]
+	if !ok {
+		return errUsuarioNaoEncontrado
+	}
+	if u.NomeUsuario != nil {
+		return errPrimeiroAcessoJaConcluido
+	}
+	if emUso, _ := r.NomeUsuarioEmUso(ctx, nomeUsuario); emUso {
+		return errNomeUsuarioEmUso
+	}
+	u.NomeUsuario, u.NomeUsuarioDefinidoEm, u.NomeExibicao = &nomeUsuario, &agora, nomeExibicao
+	return r.RegistrarAceites(ctx, aceites)
+}
+
+func (r *repoFalso) RegistrarAceites(_ context.Context, aceites []AceiteTermo) error {
+	for _, novo := range aceites {
+		if _, ok := r.usuarios[novo.UsuarioID]; !ok {
+			return errUsuarioNaoEncontrado
+		}
+		repetido := false
+		for _, ac := range r.aceites {
+			if ac.UsuarioID == novo.UsuarioID && ac.Documento == novo.Documento && ac.Versao == novo.Versao {
+				repetido = true
+			}
+		}
+		if !repetido {
+			r.aceites = append(r.aceites, novo)
 		}
 	}
 	return nil
@@ -109,6 +176,9 @@ func TestEntrarComGoogleNumaContaExistenteCancelaAExclusao(t *testing.T) {
 	if u.ExclusaoAgendadaEm != nil || repo.usuarios[u.ID].ExclusaoAgendadaEm != nil {
 		t.Error("a exclusão agendada não foi cancelada")
 	}
+	if repo.usuarios[u.ID].Email != "ana@novo.com" || u.Email != "ana@novo.com" {
+		t.Errorf("e-mail da conta %q, esperava o do último login", repo.usuarios[u.ID].Email)
+	}
 	if repo.identidades[0].Email != "ana@novo.com" {
 		t.Errorf("e-mail da identidade %q, esperava o do último login", repo.identidades[0].Email)
 	}
@@ -127,5 +197,326 @@ func TestEntrarComGoogleAoMesmoTempoUsaAContaCriadaPelaOutraRequest(t *testing.T
 
 	if u.ID != outra.ID || len(repo.usuarios) != 1 {
 		t.Error("deveria seguir com a conta criada pela outra request")
+	}
+}
+
+// contaPendente cria no repositório falso uma conta recém-criada pelo login, ainda sem
+// primeiro acesso.
+func contaPendente(repo *repoFalso, nomeGoogle, email string) ator.Ator {
+	u := &Usuario{ID: uuid.Must(uuid.NewV7()), Email: email, NomeExibicao: nomeGoogle}
+	repo.usuarios[u.ID] = u
+	return ator.Ator{UsuarioID: u.ID}
+}
+
+func contaComNome(repo *repoFalso, nomeUsuario string) {
+	u := &Usuario{ID: uuid.Must(uuid.NewV7()), NomeUsuario: &nomeUsuario}
+	repo.usuarios[u.ID] = u
+}
+
+func primeiroAcessoValido() PrimeiroAcesso {
+	return PrimeiroAcesso{
+		NomeUsuario:        "ana.souza",
+		NomeExibicao:       "Ana Souza",
+		Aceites:            append([]Aceite(nil), versoesVigentes...),
+		DeclaroIdadeMinima: true,
+	}
+}
+
+func TestCandidatosNomeUsuario(t *testing.T) {
+	casos := []struct {
+		nome, email string
+		primeiros   []string
+	}{
+		{"Ana Souza", "a@x.com", []string{"anasouza", "ana.souza"}},
+		{"Conceição Álvares", "c@x.com", []string{"conceicaoalvares", "conceicao.alvares"}},
+		{"Ana", "a@x.com", []string{"ana"}},
+		{"", "Ana.Souza+filtro@gmail.com", []string{"ana.souzafiltro"}},
+		// O número no começo sai (o nome abre com letra), e "ana" não se repete como pontuado.
+		{"123 Ana", "a@x.com", []string{"ana"}},
+		// Corta em 20 e tira o ponto que sobraria solto no fim.
+		{"Maria Aparecida dos Santos Oliveira", "m@x.com", []string{"mariaaparecidadossan", "maria.aparecida.dos"}},
+	}
+	for _, c := range casos {
+		got := candidatosNomeUsuario(c.nome, c.email)
+		for i, want := range c.primeiros {
+			if i >= len(got) || got[i] != want {
+				t.Errorf("candidatosNomeUsuario(%q, %q) = %v, esperava começar com %v", c.nome, c.email, got, c.primeiros)
+				break
+			}
+		}
+		for _, candidato := range got {
+			if problemaNomeUsuario(candidato) == "invalido" {
+				t.Errorf("candidato %q (de %q) fora do formato", candidato, c.nome)
+			}
+		}
+	}
+}
+
+func TestCandidatosNomeUsuarioTerminamComDoisDigitos(t *testing.T) {
+	got := candidatosNomeUsuario("Ana Souza", "a@x.com")
+	comDigitos := regexp.MustCompile(`^anasouza[0-9]{2}$`)
+	if len(got) != 5 {
+		t.Fatalf("esperava 5 candidatos, vieram %v", got)
+	}
+	for _, candidato := range got[2:] {
+		if !comDigitos.MatchString(candidato) {
+			t.Errorf("candidato %q deveria ser anasouza + 2 dígitos", candidato)
+		}
+	}
+}
+
+func TestCandidatosNomeUsuarioCompletaNomeCurto(t *testing.T) {
+	got := candidatosNomeUsuario("Al", "a@x.com")
+	if len(got) == 0 || !regexp.MustCompile(`^al[0-9]$`).MatchString(got[0]) {
+		t.Fatalf("candidatos %v, esperava começar com al + 1 dígito", got)
+	}
+	for _, candidato := range got {
+		if problemaNomeUsuario(candidato) != "" {
+			t.Errorf("candidato %q deveria ser válido", candidato)
+		}
+	}
+}
+
+func TestCandidatosNomeUsuarioSemLetraLatinaUsaOEmail(t *testing.T) {
+	for _, nome := range []string{"李明", "😀", ""} {
+		got := candidatosNomeUsuario(nome, "maria.silva@x.com")
+		if len(got) == 0 || got[0] != "mariasilva" && got[0] != "maria.silva" {
+			t.Errorf("candidatosNomeUsuario(%q, maria.silva@x.com) = %v, esperava usar o e-mail", nome, got)
+		}
+	}
+}
+
+func TestCandidatosNomeUsuarioSemPontoDuplo(t *testing.T) {
+	got := candidatosNomeUsuario("Ana 李 Souza", "a@x.com")
+	if len(got) < 2 || got[1] != "ana.souza" {
+		t.Errorf("candidatos %v, esperava ana.souza em segundo", got)
+	}
+}
+
+func TestMinhaContaSugereONomeLivre(t *testing.T) {
+	repo := novoRepoFalso()
+	a := contaPendente(repo, "Ana Souza", "ana@x.com")
+	contaComNome(repo, "anasouza")
+
+	c, err := NewService(repo).MinhaConta(context.Background(), a)
+	if err != nil {
+		t.Fatalf("MinhaConta: %v", err)
+	}
+
+	if c.NomeUsuarioSugerido != "ana.souza" {
+		t.Errorf("sugestão %q, esperava %q (anasouza já está em uso)", c.NomeUsuarioSugerido, "ana.souza")
+	}
+	if !c.PrimeiroAcessoPendente || c.NomeUsuario != nil || c.NomeUsuarioTrocavelEm != nil {
+		t.Errorf("conta pendente com dados de primeiro acesso: %+v", c)
+	}
+	if !reflect.DeepEqual(c.TermosPendentes, versoesVigentes) {
+		t.Errorf("termos pendentes %v, esperava todos os vigentes", c.TermosPendentes)
+	}
+}
+
+func TestMinhaContaSugestaoPulaNomeReservado(t *testing.T) {
+	repo := novoRepoFalso()
+	a := contaPendente(repo, "Admin", "admin@x.com")
+
+	c, err := NewService(repo).MinhaConta(context.Background(), a)
+	if err != nil {
+		t.Fatalf("MinhaConta: %v", err)
+	}
+
+	if c.NomeUsuarioSugerido == "admin" || problemaNomeUsuario(c.NomeUsuarioSugerido) != "" {
+		t.Errorf("sugestão %q deveria ser válida e não reservada", c.NomeUsuarioSugerido)
+	}
+}
+
+func TestMinhaContaDeContaApagada(t *testing.T) {
+	_, err := NewService(novoRepoFalso()).MinhaConta(context.Background(), ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())})
+	if !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Fatalf("esperava errUsuarioNaoEncontrado, veio %v", err)
+	}
+}
+
+func TestConcluirPrimeiroAcesso(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	a := contaPendente(repo, "Ana Souza", "ana@x.com")
+	p := primeiroAcessoValido()
+	p.NomeExibicao = "  Ana S.  "
+
+	c, err := svc.ConcluirPrimeiroAcesso(context.Background(), a, p)
+	if err != nil {
+		t.Fatalf("ConcluirPrimeiroAcesso: %v", err)
+	}
+
+	if c.PrimeiroAcessoPendente || c.NomeUsuario == nil || *c.NomeUsuario != "ana.souza" {
+		t.Errorf("primeiro acesso não ficou concluído: %+v", c)
+	}
+	if c.NomeExibicao != "Ana S." {
+		t.Errorf("nome de exibição %q, esperava sem os espaços das pontas", c.NomeExibicao)
+	}
+	if want := agora.Add(30 * 24 * time.Hour); c.NomeUsuarioTrocavelEm == nil || !c.NomeUsuarioTrocavelEm.Equal(want) {
+		t.Errorf("nome trocável em %v, esperava %v", c.NomeUsuarioTrocavelEm, want)
+	}
+	if len(c.TermosPendentes) != 0 || c.NomeUsuarioSugerido != "" {
+		t.Errorf("depois do primeiro acesso não deveria ter termos pendentes nem sugestão: %+v", c)
+	}
+
+	if _, err := svc.ConcluirPrimeiroAcesso(context.Background(), a, p); !errors.Is(err, errPrimeiroAcessoJaConcluido) {
+		t.Errorf("segunda vez: esperava errPrimeiroAcessoJaConcluido, veio %v", err)
+	}
+}
+
+func TestConcluirPrimeiroAcessoComNomeEmUso(t *testing.T) {
+	repo := novoRepoFalso()
+	a := contaPendente(repo, "Ana Souza", "ana@x.com")
+	contaComNome(repo, "ana.souza")
+
+	_, err := NewService(repo).ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido())
+
+	if !errors.Is(err, errNomeUsuarioEmUso) {
+		t.Fatalf("esperava errNomeUsuarioEmUso, veio %v", err)
+	}
+}
+
+func TestConcluirPrimeiroAcessoValidaOsCampos(t *testing.T) {
+	versaoAntiga := []Aceite{{Documento: "termos", Versao: "2020-01-01"}, versoesVigentes[1]}
+	casos := map[string]struct {
+		estragar func(*PrimeiroAcesso)
+		campos   errValidacao
+	}{
+		"nome de usuário vazio":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "" }, errValidacao{"nomeUsuario": "obrigatorio"}},
+		"nome de usuário maiúsculo":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "Ana" }, errValidacao{"nomeUsuario": "nomeUsuarioInvalido"}},
+		"nome de usuário curto":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "an" }, errValidacao{"nomeUsuario": "nomeUsuarioInvalido"}},
+		"nome de usuário reservado":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "admin" }, errValidacao{"nomeUsuario": "reservado"}},
+		"nome de exibição só espaço":           {func(p *PrimeiroAcesso) { p.NomeExibicao = "   " }, errValidacao{"nomeExibicao": "obrigatorio"}},
+		"nome de exibição com quebra de linha": {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\nSouza" }, errValidacao{"nomeExibicao": "caractereInvalido"}},
+		"nome de exibição com nulo":            {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\x00" }, errValidacao{"nomeExibicao": "caractereInvalido"}},
+		"nome de exibição com 31":              {func(p *PrimeiroAcesso) { p.NomeExibicao = "Conceição Aparecida da Conceiçã" }, errValidacao{"nomeExibicao": "muitoLongo"}},
+		"sem aceites":                          {func(p *PrimeiroAcesso) { p.Aceites = nil }, errValidacao{"aceites": "obrigatorio"}},
+		"aceite de versão antiga":              {func(p *PrimeiroAcesso) { p.Aceites = versaoAntiga }, errValidacao{"aceites": "obrigatorio"}},
+		"sem declarar a idade":                 {func(p *PrimeiroAcesso) { p.DeclaroIdadeMinima = false }, errValidacao{"declaroIdadeMinima": "obrigatorio"}},
+		"tudo errado de uma vez": {func(p *PrimeiroAcesso) { *p = PrimeiroAcesso{} }, errValidacao{
+			"nomeUsuario": "obrigatorio", "nomeExibicao": "obrigatorio", "aceites": "obrigatorio", "declaroIdadeMinima": "obrigatorio",
+		}},
+	}
+	for nome, c := range casos {
+		t.Run(nome, func(t *testing.T) {
+			repo := novoRepoFalso()
+			a := contaPendente(repo, "Ana Souza", "ana@x.com")
+			p := primeiroAcessoValido()
+			c.estragar(&p)
+
+			_, err := NewService(repo).ConcluirPrimeiroAcesso(context.Background(), a, p)
+
+			var campos errValidacao
+			if !errors.As(err, &campos) || !reflect.DeepEqual(campos, c.campos) {
+				t.Fatalf("esperava %v, veio %v", c.campos, err)
+			}
+			if !repo.usuarios[a.UsuarioID].PrimeiroAcessoPendente() || len(repo.aceites) != 0 {
+				t.Error("gravou algo mesmo com erro de validação")
+			}
+		})
+	}
+}
+
+func TestNomeUsuarioDisponivel(t *testing.T) {
+	repo := novoRepoFalso()
+	contaComNome(repo, "ana")
+	a := contaPendente(repo, "Bia", "bia@x.com")
+	svc := NewService(repo)
+	casos := map[string]Disponibilidade{
+		"bia":   {Disponivel: true},
+		"ana":   {Motivo: "emUso"},
+		"Bia":   {Motivo: "invalido"},
+		"1bia":  {Motivo: "invalido"},
+		"admin": {Motivo: "reservado"},
+	}
+	for valor, want := range casos {
+		got, err := svc.NomeUsuarioDisponivel(context.Background(), a, valor)
+		if err != nil {
+			t.Fatalf("NomeUsuarioDisponivel(%q): %v", valor, err)
+		}
+		if got != want {
+			t.Errorf("NomeUsuarioDisponivel(%q) = %+v, esperava %+v", valor, got, want)
+		}
+	}
+}
+
+func TestVersaoNovaDosTermosFicaPendenteAteAceitar(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	a := contaPendente(repo, "Ana Souza", "ana@x.com")
+	if _, err := svc.ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido()); err != nil {
+		t.Fatalf("ConcluirPrimeiroAcesso: %v", err)
+	}
+
+	// Os termos ganham versão nova depois do primeiro acesso.
+	original := versoesVigentes
+	t.Cleanup(func() { versoesVigentes = original })
+	termosNovos := Aceite{Documento: "termos", Versao: "2027-03-01"}
+	versoesVigentes = []Aceite{termosNovos, original[1]}
+
+	c, err := svc.MinhaConta(context.Background(), a)
+	if err != nil {
+		t.Fatalf("MinhaConta: %v", err)
+	}
+	if !reflect.DeepEqual(c.TermosPendentes, []Aceite{termosNovos}) {
+		t.Fatalf("termos pendentes %v, esperava só os termos novos", c.TermosPendentes)
+	}
+
+	if err := svc.AceitarTermos(context.Background(), a, []Aceite{original[0]}); !errors.As(err, new(errValidacao)) {
+		t.Errorf("aceitar a versão antiga deveria dar erro de validação, veio %v", err)
+	}
+	if err := svc.AceitarTermos(context.Background(), a, []Aceite{termosNovos}); err != nil {
+		t.Fatalf("AceitarTermos: %v", err)
+	}
+	if c, _ := svc.MinhaConta(context.Background(), a); len(c.TermosPendentes) != 0 {
+		t.Errorf("depois de aceitar, ainda pendente: %v", c.TermosPendentes)
+	}
+}
+
+func TestConferirCadastro(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	a := contaPendente(repo, "Ana Souza", "ana@x.com")
+
+	if err := svc.ConferirCadastro(context.Background(), a); !errors.Is(err, errPrimeiroAcessoPendente) {
+		t.Fatalf("antes do primeiro acesso: esperava errPrimeiroAcessoPendente, veio %v", err)
+	}
+
+	if _, err := svc.ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido()); err != nil {
+		t.Fatalf("ConcluirPrimeiroAcesso: %v", err)
+	}
+	if err := svc.ConferirCadastro(context.Background(), a); err != nil {
+		t.Fatalf("com tudo em dia: esperava nil, veio %v", err)
+	}
+
+	original := versoesVigentes
+	t.Cleanup(func() { versoesVigentes = original })
+	versoesVigentes = []Aceite{original[0], {Documento: "privacidade", Versao: "2027-03-01"}}
+	if err := svc.ConferirCadastro(context.Background(), a); !errors.Is(err, errTermosPendentes) {
+		t.Fatalf("com versão nova da privacidade: esperava errTermosPendentes, veio %v", err)
+	}
+
+	sumida := ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())}
+	if err := svc.ConferirCadastro(context.Background(), sumida); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Fatalf("conta apagada: esperava errUsuarioNaoEncontrado, veio %v", err)
+	}
+}
+
+func TestContaApagadaComTokenAindaValido(t *testing.T) {
+	svc := NewService(novoRepoFalso())
+	sumida := ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())}
+	ctx := context.Background()
+
+	if _, err := svc.ConcluirPrimeiroAcesso(ctx, sumida, primeiroAcessoValido()); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("primeiro acesso: esperava errUsuarioNaoEncontrado, veio %v", err)
+	}
+	if err := svc.AceitarTermos(ctx, sumida, append([]Aceite(nil), versoesVigentes...)); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("aceites: esperava errUsuarioNaoEncontrado, veio %v", err)
+	}
+	if _, err := svc.NomeUsuarioDisponivel(ctx, sumida, "bia"); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("disponibilidade: esperava errUsuarioNaoEncontrado, veio %v", err)
 	}
 }

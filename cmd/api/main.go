@@ -120,9 +120,11 @@ func servir() error {
 	contas := usuarios.NewService(usuarios.NewRepository(conn))
 	authSvc := auth.NewService(auth.NewRepository(conn), google, contas, tokens)
 
+	autenticar := httpx.Autenticar(tokens)
 	v1 := r.Group("/v1")
 	auth.Rotas(v1, auth.NewHandler(authSvc, log, cfg.APIURL, cfg.SiteURL, []byte(cfg.CookieSecret)),
-		httpx.Autenticar(tokens), httpx.ConferirOrigem(cfg.SiteURL))
+		autenticar, httpx.ConferirOrigem(cfg.SiteURL))
+	usuarios.Rotas(v1, usuarios.NewHandler(contas, log), autenticar)
 
 	// Contrato e UI só em dev: o site lê o openapi.json direto do repo.
 	if cfg.Env == config.EnvDev {

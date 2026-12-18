@@ -32,7 +32,7 @@ Prioridade em caso de conflito: 1) correção, 2) segurança, 3) simplicidade, 4
 - UUIDv7 nas tabelas; álbum exposto pelo MBID
 - `log/slog` em JSON com `requestId`
 - Contrato OpenAPI **gerado do código** com anotações do swaggo nos handlers, saída em `docs/swagger/`
-- Testes: `testing` padrão, **só services**, com repositórios falsos
+- Testes: `testing` padrão, **só services**, com repositórios falsos. Exceção: as barreiras de entrada do `httpx` (como o `LerJSON`), testadas com `httptest`
 - Lint: `golangci-lint`
 
 ## Estrutura: package by feature
@@ -50,7 +50,7 @@ importa um domínio. O tipo `Ator` (quem está chamando) mora em `platform/ator`
 
 | Camada       | Faz                                                                                      | Não faz                 |
 | ------------ | ---------------------------------------------------------------------------------------- | ----------------------- |
-| `handler`    | Lê a requisição (`ShouldBindJSON` + tags `binding`), chama o service, escreve a resposta | Regra de negócio, SQL   |
+| `handler`    | Lê a requisição (`httpx.LerJSON`), chama o service, traduz o erro em status e código | Regra de negócio, SQL   |
 | `service`    | Regra de negócio e **autorização** (recebe o `Ator`)                                     | Saber de HTTP ou de Gin |
 | `repository` | GORM: consultas e transações                                                             | Decidir regra           |
 | `model`      | Structs do domínio e do banco                                                            | Lógica                  |
@@ -59,7 +59,8 @@ importa um domínio. O tipo `Ator` (quem está chamando) mora em `platform/ator`
 
 - **Autorização sempre no service**, nunca só no handler. Recurso de outra pessoa responde como se
   não existisse (`404 escutaNaoEncontrada`).
-- **Rejeitar campos desconhecidos** no JSON (`DisallowUnknownFields`).
+- **Corpo JSON sempre por `httpx.LerJSON`**: limite de 64 KB, campo desconhecido e JSON malformado → `400 requisicaoInvalida`. Nada de `ShouldBindJSON` nem tags `binding`.
+- **Validação no service**: ele devolve o código de cada campo (`obrigatorio`, `muitoLongo`, `reservado`…) num erro de validação, e o handler responde `422 validacao` com todos os `campos` de uma vez. As tags do Gin não geram os códigos do contrato.
 - Erros no envelope `{ "erro": { "codigo", "mensagem", "campos" } }`. `codigo`
   estável em camelCase; nunca devolver a mensagem crua do Go, do GORM ou do Postgres.
 - Toda consulta recebe `ctx` da requisição.
