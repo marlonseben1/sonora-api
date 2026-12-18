@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // errIdentidadeJaExiste indica que outra request criou a mesma identidade antes desta.
@@ -38,20 +39,111 @@ func (r *Repository) BuscarPorIdentidade(ctx context.Context, provedor, sub stri
 	return u, idt, true, nil
 }
 
-// RegistrarLogin guarda o e-mail atual no provedor e cancela a exclusão agendada, se houver.
+// RegistrarLogin guarda o e-mail atual do provedor na identidade e na conta e cancela a
+// exclusão agendada, se houver.
 func (r *Repository) RegistrarLogin(ctx context.Context, usuarioID, identidadeID uuid.UUID, email string, agora time.Time) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&Identidade{}).Where("id = ?", identidadeID).Update("email", email).Error; err != nil {
 			return fmt.Errorf("atualizar e-mail da identidade: %w", err)
 		}
+		// Só toca na linha (e no atualizado_em) quando algo muda de fato.
 		err := tx.Model(&Usuario{}).
-			Where("id = ? AND exclusao_agendada_em IS NOT NULL", usuarioID).
-			Updates(map[string]any{"exclusao_agendada_em": nil, "atualizado_em": agora}).Error
+			Where("id = ? AND (email <> ? OR exclusao_agendada_em IS NOT NULL)", usuarioID, email).
+			Updates(map[string]any{"email": email, "exclusao_agendada_em": nil, "atualizado_em": agora}).Error
 		if err != nil {
-			return fmt.Errorf("cancelar exclusão: %w", err)
+			return fmt.Errorf("atualizar conta no login: %w", err)
 		}
 		return nil
 	})
+}
+
+// BuscarPorID acha a conta. ok é false se ela não existir (por exemplo, já apagada).
+func (r *Repository) BuscarPorID(ctx context.Context, id uuid.UUID) (u Usuario, ok bool, err error) {
+	err = r.db.WithContext(ctx).Where("id = ?", id).Take(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Usuario{}, false, nil
+	}
+	if err != nil {
+		return Usuario{}, false, fmt.Errorf("buscar usuário: %w", err)
+	}
+	return u, true, nil
+}
+
+// Aceites lista tudo o que a pessoa já aceitou, em qualquer versão.
+func (r *Repository) Aceites(ctx context.Context, usuarioID uuid.UUID) ([]AceiteTermo, error) {
+	var aceites []AceiteTermo
+	if err := r.db.WithContext(ctx).Where("usuario_id = ?", usuarioID).Find(&aceites).Error; err != nil {
+		return nil, fmt.Errorf("listar aceites: %w", err)
+	}
+	return aceites, nil
+}
+
+// NomeUsuarioEmUso diz se alguma conta já escolheu esse nome.
+func (r *Repository) NomeUsuarioEmUso(ctx context.Context, nome string) (bool, error) {
+	var n int64
+	if err := r.db.WithContext(ctx).Model(&Usuario{}).Where("nome_usuario = ?", nome).Count(&n).Error; err != nil {
+		return false, fmt.Errorf("conferir nome de usuário: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ConcluirPrimeiroAcesso grava o nome de usuário, o nome de exibição e os aceites juntos.
+// Devolve errPrimeiroAcessoJaConcluido se a conta já tinha nome de usuário e
+// errNomeUsuarioEmUso se outra conta pegou o nome antes.
+func (r *Repository) ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.UUID, nomeUsuario, nomeExibicao string, aceites []AceiteTermo, agora time.Time) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// O "nome_usuario IS NULL" garante que só a primeira de duas requests concorrentes grava.
+		res := tx.Model(&Usuario{}).Where("id = ? AND nome_usuario IS NULL", usuarioID).Updates(map[string]any{
+			"nome_usuario":             nomeUsuario,
+			"nome_usuario_definido_em": agora,
+			"nome_exibicao":            nomeExibicao,
+			"atualizado_em":            agora,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			// Nenhuma linha mudou: ou o primeiro acesso já foi feito, ou a conta não existe mais.
+			var n int64
+			if err := tx.Model(&Usuario{}).Where("id = ?", usuarioID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n == 0 {
+				return errUsuarioNaoEncontrado
+			}
+			return errPrimeiroAcessoJaConcluido
+		}
+		return criarAceites(tx, aceites)
+	})
+	switch {
+	case errors.Is(err, errPrimeiroAcessoJaConcluido), errors.Is(err, errUsuarioNaoEncontrado):
+		return err
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		return errNomeUsuarioEmUso
+	case err != nil:
+		return fmt.Errorf("concluir primeiro acesso: %w", err)
+	}
+	return nil
+}
+
+// RegistrarAceites grava os aceites. Aceitar de novo uma versão já aceita não muda nada.
+// Devolve errUsuarioNaoEncontrado se a conta não existe mais.
+func (r *Repository) RegistrarAceites(ctx context.Context, aceites []AceiteTermo) error {
+	err := criarAceites(r.db.WithContext(ctx), aceites)
+	if errors.Is(err, gorm.ErrForeignKeyViolated) {
+		return errUsuarioNaoEncontrado
+	}
+	if err != nil {
+		return fmt.Errorf("registrar aceites: %w", err)
+	}
+	return nil
+}
+
+func criarAceites(db *gorm.DB, aceites []AceiteTermo) error {
+	if len(aceites) == 0 {
+		return nil
+	}
+	return db.Clauses(clause.OnConflict{DoNothing: true}).Create(&aceites).Error
 }
 
 // Criar grava a conta e a identidade juntas. Devolve errIdentidadeJaExiste se a identidade já

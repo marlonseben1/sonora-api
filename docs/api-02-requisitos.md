@@ -18,7 +18,7 @@
 | RF-AUTH-06 | Excluir a conta pelo site, com carência. | M |
 | RF-AUTH-07 | Exportar meus dados (LGPD, art. 18). | M |
 | RF-AUTH-08 | Listar sessões ativas (dispositivo, último uso) e encerrar uma específica. | v2 |
-| RF-AUTH-09 | No primeiro acesso, o campo de nome de usuário já vem preenchido com uma sugestão livre, gerada a partir do nome da conta Google. A pessoa pode trocar. Como gerar as sugestões (formatos, desempate quando o nome está em uso) fica para decidir ao implementar o primeiro acesso. | M |
+| RF-AUTH-09 | No primeiro acesso, o campo de nome de usuário já vem preenchido com uma sugestão livre, gerada a partir do nome da conta Google. A pessoa pode trocar. A sugestão é o nome sem acentos nem espaços, cortado em 20 (`anasouza`); se estiver em uso ou reservado, `ana.souza` e depois `anasouza` + 2 dígitos. Sem nome, usa a parte do e-mail antes do @. | M |
 
 ### Perfil (PERF)
 | ID | Requisito | Prio |

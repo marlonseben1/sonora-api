@@ -2,6 +2,8 @@
 package usuarios
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,3 +51,78 @@ type ContaGoogle struct {
 	Email string
 	Nome  string // pode vir vazio
 }
+
+// AceiteTermo registra que a pessoa aceitou uma versão de um documento.
+type AceiteTermo struct {
+	UsuarioID uuid.UUID `gorm:"column:usuario_id"`
+	Documento string    `gorm:"column:documento"`
+	Versao    string    `gorm:"column:versao"`
+	AceitoEm  time.Time `gorm:"column:aceito_em"`
+}
+
+// TableName diz ao GORM o nome da tabela.
+func (AceiteTermo) TableName() string { return "aceites_termos" }
+
+// Aceite é um documento numa versão, como o site manda e recebe.
+type Aceite struct {
+	Documento string `json:"documento" enums:"termos,privacidade"`
+	Versao    string `json:"versao"`
+} //	@name	Aceite
+
+// versoesVigentes é a versão atual de cada documento que a pessoa precisa aceitar. Ao
+// publicar um texto novo no site, troque a versão aqui no mesmo dia: quem aceitou só a
+// anterior passa a ter o documento em termosPendentes e é bloqueado até aceitar de novo.
+var versoesVigentes = []Aceite{
+	{Documento: "termos", Versao: "2026-12-15"},
+	{Documento: "privacidade", Versao: "2026-12-15"},
+}
+
+// intervaloTrocaNomeUsuario é o tempo mínimo entre duas escolhas de nome de usuário,
+// contando a do primeiro acesso.
+const intervaloTrocaNomeUsuario = 30 * 24 * time.Hour
+
+// Conta é o que a pessoa vê da própria conta.
+type Conta struct {
+	ID           uuid.UUID `json:"id"`
+	Email        string    `json:"email"`
+	NomeExibicao string    `json:"nomeExibicao"`
+	NomeUsuario  *string   `json:"nomeUsuario" extensions:"x-nullable"`
+	Bio          string    `json:"bio"`
+	// NomeUsuarioTrocavelEm é a partir de quando o nome de usuário pode ser trocado de novo.
+	NomeUsuarioTrocavelEm  *time.Time `json:"nomeUsuarioTrocavelEm" extensions:"x-nullable"`
+	PrimeiroAcessoPendente bool       `json:"primeiroAcessoPendente"`
+	TermosPendentes        []Aceite   `json:"termosPendentes"`
+	// NomeUsuarioSugerido só vem enquanto o primeiro acesso está pendente, para já preencher
+	// o campo na tela. Vazio quando nenhuma sugestão estava livre.
+	NomeUsuarioSugerido string `json:"nomeUsuarioSugerido,omitempty"`
+} //	@name	Conta
+
+// PrimeiroAcesso é o que a pessoa manda para concluir o primeiro acesso.
+type PrimeiroAcesso struct {
+	NomeUsuario  string   `json:"nomeUsuario"`
+	NomeExibicao string   `json:"nomeExibicao"`
+	Aceites      []Aceite `json:"aceites"`
+	// DeclaroIdadeMinima é a pessoa declarando ter 18 anos ou mais.
+	DeclaroIdadeMinima bool `json:"declaroIdadeMinima"`
+} //	@name	PrimeiroAcesso
+
+// Disponibilidade diz se um nome de usuário pode ser escolhido e, se não, por quê.
+type Disponibilidade struct {
+	Disponivel bool `json:"disponivel"`
+	// Motivo: emUso, invalido ou reservado. Vazio quando o nome está disponível.
+	Motivo string `json:"motivo,omitempty" enums:"emUso,invalido,reservado"`
+} //	@name	Disponibilidade
+
+var (
+	errUsuarioNaoEncontrado      = errors.New("usuário não encontrado")
+	errPrimeiroAcessoJaConcluido = errors.New("primeiro acesso já concluído")
+	errNomeUsuarioEmUso          = errors.New("nome de usuário em uso")
+	errPrimeiroAcessoPendente    = errors.New("primeiro acesso pendente")
+	errTermosPendentes           = errors.New("termos pendentes")
+)
+
+// errValidacao junta os problemas de cada campo do formulário (campo → código), para o site
+// marcar todos de uma vez.
+type errValidacao map[string]string
+
+func (e errValidacao) Error() string { return fmt.Sprintf("validação: %v", map[string]string(e)) }

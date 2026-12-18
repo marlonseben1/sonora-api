@@ -36,7 +36,7 @@
 
 | Necessidade | Pacote | Observação |
 |---|---|---|
-| HTTP | `github.com/gin-gonic/gin` | Roteador, middlewares, binding e validação |
+| HTTP | `github.com/gin-gonic/gin` | Roteador e middlewares. O corpo JSON é lido por `httpx.LerJSON` (64 KB, sem campo desconhecido) e validado no service, que devolve o código de cada campo; sem `ShouldBindJSON` nem tags `binding` |
 | Banco | `gorm.io/gorm` + `gorm.io/driver/postgres` (usa `pgx` por baixo) | Consultas. **Sem `AutoMigrate`** |
 | Migrações | `github.com/pressly/goose/v3` | Arquivos `.sql` em `db/migrations/`, embutidos no binário|
 | Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável. Lista na §2.7 |
@@ -45,7 +45,7 @@
 | Google | `golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3` | O `go-oidc` valida o ID token (assinatura, `iss`, `aud`, `exp`) e guarda em cache as chaves públicas do Google |
 | IDs | `github.com/google/uuid` (UUIDv7) ||
 | Logs | `log/slog` (biblioteca padrão) | JSON em produção |
-| Testes | `testing` (biblioteca padrão), só services com repositórios falsos | |
+| Testes | `testing` (biblioteca padrão), só services com repositórios falsos | Exceção: as barreiras de entrada do `httpx` (como o `LerJSON`), com `httptest` |
 | Contrato | `github.com/swaggo/swag` v1 + `gin-swagger` + `github.com/getkin/kin-openapi` | O swag v1 gera Swagger 2.0, mas o `openapi-typescript` do site só lê OpenAPI 3. O `cmd/openapi3` converte para `docs/swagger/openapi.json` (OpenAPI 3.0) no `make swagger`. Trocar pelo swag v2, que gera OpenAPI 3 direto, quando ele sair estável (em 2026-12 estava em `v2.0.0-rc6` e o `gin-swagger` ainda dependia do v1) |
 | Lint | `golangci-lint` ||
 

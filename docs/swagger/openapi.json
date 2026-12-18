@@ -1,6 +1,88 @@
 {
   "components": {
     "schemas": {
+      "Aceite": {
+        "properties": {
+          "documento": {
+            "enum": [
+              "termos",
+              "privacidade"
+            ],
+            "type": "string"
+          },
+          "versao": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Conta": {
+        "properties": {
+          "bio": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nomeExibicao": {
+            "type": "string"
+          },
+          "nomeUsuario": {
+            "nullable": true,
+            "type": "string"
+          },
+          "nomeUsuarioSugerido": {
+            "description": "NomeUsuarioSugerido só vem enquanto o primeiro acesso está pendente, para já preencher\no campo na tela. Vazio quando nenhuma sugestão estava livre.",
+            "type": "string"
+          },
+          "nomeUsuarioTrocavelEm": {
+            "description": "NomeUsuarioTrocavelEm é a partir de quando o nome de usuário pode ser trocado de novo.",
+            "nullable": true,
+            "type": "string"
+          },
+          "primeiroAcessoPendente": {
+            "type": "boolean"
+          },
+          "termosPendentes": {
+            "items": {
+              "$ref": "#/components/schemas/Aceite"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CorpoAceites": {
+        "properties": {
+          "aceites": {
+            "items": {
+              "$ref": "#/components/schemas/Aceite"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "Disponibilidade": {
+        "properties": {
+          "disponivel": {
+            "type": "boolean"
+          },
+          "motivo": {
+            "description": "Motivo: emUso, invalido ou reservado. Vazio quando o nome está disponível.",
+            "enum": [
+              "emUso",
+              "invalido",
+              "reservado"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Erro": {
         "properties": {
           "campos": {
@@ -13,6 +95,27 @@
             "type": "string"
           },
           "mensagem": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PrimeiroAcesso": {
+        "properties": {
+          "aceites": {
+            "items": {
+              "$ref": "#/components/schemas/Aceite"
+            },
+            "type": "array"
+          },
+          "declaroIdadeMinima": {
+            "description": "DeclaroIdadeMinima é a pessoa declarando ter 18 anos ou mais.",
+            "type": "boolean"
+          },
+          "nomeExibicao": {
+            "type": "string"
+          },
+          "nomeUsuario": {
             "type": "string"
           }
         },
@@ -219,6 +322,227 @@
         "summary": "Sai de todos os dispositivos",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/minha-conta": {
+      "get": {
+        "description": "Dados da conta de quem chamou. Enquanto o primeiro acesso está pendente, traz nomeUsuarioSugerido para preencher o campo. termosPendentes lista as versões vigentes ainda não aceitas.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Minha conta",
+        "tags": [
+          "minha-conta"
+        ]
+      }
+    },
+    "/minha-conta/aceites": {
+      "post": {
+        "description": "Para quem tem termosPendentes (no primeiro acesso, os aceites vão junto no POST /primeiro-acesso). Só aceita as versões vigentes.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorpoAceites"
+              }
+            }
+          },
+          "description": "Documentos e versões aceitos",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: aceites (obrigatorio)"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Aceita versões novas dos documentos",
+        "tags": [
+          "minha-conta"
+        ]
+      }
+    },
+    "/minha-conta/nome-usuario-disponivel": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Nome de usuário a conferir",
+            "in": "query",
+            "name": "valor",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disponibilidade"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Confere se um nome de usuário está livre",
+        "tags": [
+          "minha-conta"
+        ]
+      }
+    },
+    "/minha-conta/primeiro-acesso": {
+      "post": {
+        "description": "Grava nome de usuário, nome de exibição e o aceite das versões vigentes dos termos e da privacidade (as de termosPendentes). declaroIdadeMinima é a pessoa declarando ter 18 anos ou mais. Só funciona uma vez.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrimeiroAcesso"
+              }
+            }
+          },
+          "description": "Escolhas do primeiro acesso",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "nomeUsuarioEmUso ou primeiroAcessoJaConcluido"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: nomeUsuario (obrigatorio, nomeUsuarioInvalido, reservado), nomeExibicao (obrigatorio, muitoLongo, caractereInvalido), aceites (obrigatorio), declaroIdadeMinima (obrigatorio)"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Conclui o primeiro acesso",
+        "tags": [
+          "minha-conta"
         ]
       }
     }
