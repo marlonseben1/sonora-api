@@ -126,6 +126,44 @@ func (r *Repository) ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.
 	return nil
 }
 
+// AlterarConta grava só as colunas da mudança. Trocar o nome de usuário também marca agora
+// como a data da escolha, e só acontece se a última foi há pelo menos 30 dias: a condição vai
+// no próprio UPDATE para duas trocas ao mesmo tempo não furarem o prazo. Devolve
+// errTrocaNomeUsuarioCedo nesse caso, errNomeUsuarioEmUso se outra conta já tem o nome e
+// errUsuarioNaoEncontrado se a conta não existe mais.
+func (r *Repository) AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error {
+	colunas := map[string]any{"atualizado_em": agora}
+	if m.nomeExibicao != nil {
+		colunas["nome_exibicao"] = *m.nomeExibicao
+	}
+	if m.bio != nil {
+		colunas["bio"] = *m.bio
+	}
+	q := r.db.WithContext(ctx).Model(&Usuario{}).Where("id = ?", usuarioID)
+	if m.nomeUsuario != nil {
+		colunas["nome_usuario"] = *m.nomeUsuario
+		colunas["nome_usuario_definido_em"] = agora
+		q = q.Where("(nome_usuario_definido_em IS NULL OR nome_usuario_definido_em <= ?)", agora.Add(-intervaloTrocaNomeUsuario))
+	}
+	res := q.Updates(colunas)
+	switch {
+	case errors.Is(res.Error, gorm.ErrDuplicatedKey):
+		return errNomeUsuarioEmUso
+	case res.Error != nil:
+		return fmt.Errorf("alterar conta: %w", res.Error)
+	case res.RowsAffected == 1:
+		return nil
+	}
+	var n int64
+	if err := r.db.WithContext(ctx).Model(&Usuario{}).Where("id = ?", usuarioID).Count(&n).Error; err != nil {
+		return fmt.Errorf("conferir conta: %w", err)
+	}
+	if n == 0 {
+		return errUsuarioNaoEncontrado
+	}
+	return errTrocaNomeUsuarioCedo
+}
+
 // RegistrarAceites grava os aceites. Aceitar de novo uma versão já aceita não muda nada.
 // Devolve errUsuarioNaoEncontrado se a conta não existe mais.
 func (r *Repository) RegistrarAceites(ctx context.Context, aceites []AceiteTermo) error {

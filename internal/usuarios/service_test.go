@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,10 @@ type repoFalso struct {
 	usuarios    map[uuid.UUID]*Usuario
 	identidades []*Identidade
 	aceites     []AceiteTermo
+	// alteracoes conta as chamadas a AlterarConta.
+	alteracoes int
+	// antesDeAlterar simula outra request gravando entre a leitura e a gravação desta.
+	antesDeAlterar func()
 	// criarFalhaUmaVez simula outra request criando a mesma conta antes desta.
 	criarFalhaUmaVez *Usuario
 }
@@ -86,6 +91,33 @@ func (r *repoFalso) ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.U
 	}
 	u.NomeUsuario, u.NomeUsuarioDefinidoEm, u.NomeExibicao = &nomeUsuario, &agora, nomeExibicao
 	return r.RegistrarAceites(ctx, aceites)
+}
+
+func (r *repoFalso) AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error {
+	r.alteracoes++
+	if r.antesDeAlterar != nil {
+		r.antesDeAlterar()
+	}
+	u, ok := r.usuarios[usuarioID]
+	if !ok {
+		return errUsuarioNaoEncontrado
+	}
+	if m.nomeUsuario != nil {
+		if u.NomeUsuarioDefinidoEm.After(agora.Add(-intervaloTrocaNomeUsuario)) {
+			return errTrocaNomeUsuarioCedo
+		}
+		if emUso, _ := r.NomeUsuarioEmUso(ctx, *m.nomeUsuario); emUso {
+			return errNomeUsuarioEmUso
+		}
+		u.NomeUsuario, u.NomeUsuarioDefinidoEm = m.nomeUsuario, &agora
+	}
+	if m.nomeExibicao != nil {
+		u.NomeExibicao = *m.nomeExibicao
+	}
+	if m.bio != nil {
+		u.Bio = *m.bio
+	}
+	return nil
 }
 
 func (r *repoFalso) RegistrarAceites(_ context.Context, aceites []AceiteTermo) error {
@@ -519,5 +551,152 @@ func TestContaApagadaComTokenAindaValido(t *testing.T) {
 	}
 	if _, err := svc.NomeUsuarioDisponivel(ctx, sumida, "bia"); !errors.Is(err, errUsuarioNaoEncontrado) {
 		t.Errorf("disponibilidade: esperava errUsuarioNaoEncontrado, veio %v", err)
+	}
+}
+
+// contaComPerfil cria uma conta com o primeiro acesso feito em definidoEm.
+func contaComPerfil(repo *repoFalso, nomeUsuario string, definidoEm time.Time) ator.Ator {
+	id := uuid.Must(uuid.NewV7())
+	repo.usuarios[id] = &Usuario{ID: id, Email: nomeUsuario + "@x.com", NomeExibicao: "Ana", NomeUsuario: &nomeUsuario, NomeUsuarioDefinidoEm: &definidoEm}
+	return ator.Ator{UsuarioID: id, SessaoID: uuid.Must(uuid.NewV7())}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestAlterarConta(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	a := contaComPerfil(repo, "ana.souza", agora.Add(-31*24*time.Hour))
+
+	c, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{
+		NomeExibicao: ptr("  Ana S.  "), NomeUsuario: ptr("ana_s"), Bio: ptr("  ouço de tudo\nmenos sertanejo  "),
+	})
+	if err != nil {
+		t.Fatalf("AlterarConta: %v", err)
+	}
+	if c.NomeExibicao != "Ana S." || *c.NomeUsuario != "ana_s" || c.Bio != "ouço de tudo\nmenos sertanejo" {
+		t.Errorf("conta = %+v", c)
+	}
+	if want := agora.Add(intervaloTrocaNomeUsuario); !c.NomeUsuarioTrocavelEm.Equal(want) {
+		t.Errorf("trocável em %v, esperava %v (a troca reinicia o prazo)", c.NomeUsuarioTrocavelEm, want)
+	}
+
+	// Só a bio: o resto fica, e bio vazia limpa.
+	c, err = svc.AlterarConta(context.Background(), a, AlteracaoConta{Bio: ptr("   ")})
+	if err != nil || c.Bio != "" || c.NomeExibicao != "Ana S." || *c.NomeUsuario != "ana_s" {
+		t.Errorf("erro = %v, conta = %+v", err, c)
+	}
+}
+
+func TestAlterarContaNomeUsuarioAntesDoPrazo(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	a := contaComPerfil(repo, "ana.souza", agora.Add(-29*24*time.Hour))
+
+	_, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{NomeUsuario: ptr("ana_s"), Bio: ptr("oi")})
+	var campos validacao.Erros
+	if !errors.As(err, &campos) || !reflect.DeepEqual(campos, validacao.Erros{"nomeUsuario": "trocaNomeUsuarioCedo"}) {
+		t.Fatalf("erro = %v", err)
+	}
+	if repo.alteracoes != 0 || repo.usuarios[a.UsuarioID].Bio != "" {
+		t.Error("gravou mesmo com erro de validação")
+	}
+
+	// O mesmo nome de agora não é troca: passa, e o prazo não reinicia.
+	c, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{NomeUsuario: ptr("ana.souza"), Bio: ptr("oi")})
+	if err != nil || c.Bio != "oi" {
+		t.Fatalf("erro = %v, conta = %+v", err, c)
+	}
+	if want := agora.Add(-29 * 24 * time.Hour).Add(intervaloTrocaNomeUsuario); !c.NomeUsuarioTrocavelEm.Equal(want) {
+		t.Errorf("trocável em %v, esperava %v", c.NomeUsuarioTrocavelEm, want)
+	}
+}
+
+func TestAlterarContaTrocaConcorrenteFuraPrazo(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	a := contaComPerfil(repo, "ana.souza", agora.Add(-31*24*time.Hour))
+	// Outra request troca o nome depois da leitura desta: a gravação recusa pelo prazo.
+	repo.antesDeAlterar = func() {
+		repo.usuarios[a.UsuarioID].NomeUsuarioDefinidoEm = ptr(agora.Add(-time.Hour))
+		repo.usuarios[a.UsuarioID].NomeUsuario = ptr("ana.outro")
+	}
+
+	_, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{NomeUsuario: ptr("ana_s")})
+	var campos validacao.Erros
+	if !errors.As(err, &campos) || campos["nomeUsuario"] != "trocaNomeUsuarioCedo" {
+		t.Fatalf("erro = %v", err)
+	}
+	if *repo.usuarios[a.UsuarioID].NomeUsuario != "ana.outro" {
+		t.Error("a troca desta request passou por cima da outra")
+	}
+}
+
+func TestAlterarContaValida(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	a := contaComPerfil(repo, "ana.souza", time.Now().Add(-60*24*time.Hour))
+	contaComPerfil(repo, "bia", time.Now().Add(-60*24*time.Hour))
+
+	_, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{
+		NomeExibicao: ptr(" "), NomeUsuario: ptr("Ana!"), Bio: ptr(strings.Repeat("á", 161)),
+	})
+	want := validacao.Erros{"nomeExibicao": "obrigatorio", "nomeUsuario": "nomeUsuarioInvalido", "bio": "muitoLongo"}
+	var campos validacao.Erros
+	if !errors.As(err, &campos) || !reflect.DeepEqual(campos, want) {
+		t.Fatalf("erro = %v, esperava %v", err, want)
+	}
+
+	_, err = svc.AlterarConta(context.Background(), a, AlteracaoConta{NomeUsuario: ptr("admin"), Bio: ptr("oi\x00"), NomeExibicao: ptr("Ana\nSouza")})
+	want = validacao.Erros{"nomeExibicao": "caractereInvalido", "nomeUsuario": "reservado", "bio": "caractereInvalido"}
+	if !errors.As(err, &campos) || !reflect.DeepEqual(campos, want) {
+		t.Fatalf("erro = %v, esperava %v", err, want)
+	}
+
+	if _, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{NomeUsuario: ptr("bia")}); !errors.Is(err, errNomeUsuarioEmUso) {
+		t.Fatalf("nome em uso: erro = %v", err)
+	}
+}
+
+func TestAlterarContaPendenteEApagada(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	pendente := contaPendente(repo, "Ana Souza", "ana@x.com")
+	if _, err := svc.AlterarConta(context.Background(), pendente, AlteracaoConta{Bio: ptr("oi")}); !errors.Is(err, errPrimeiroAcessoPendente) {
+		t.Fatalf("pendente: erro = %v", err)
+	}
+	apagada := ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())}
+	if _, err := svc.AlterarConta(context.Background(), apagada, AlteracaoConta{Bio: ptr("oi")}); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Fatalf("apagada: erro = %v", err)
+	}
+	if repo.alteracoes != 0 {
+		t.Error("gravou para conta pendente ou apagada")
+	}
+}
+
+func TestAlterarContaBio(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	a := contaComPerfil(repo, "ana.souza", time.Now())
+	for _, bio := range []string{"a\tb\r\nc", strings.Repeat("é", 160)} {
+		c, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{Bio: ptr(bio)})
+		if err != nil || c.Bio != bio {
+			t.Fatalf("bio %q: erro = %v, gravada %q", bio, err, c.Bio)
+		}
+	}
+}
+
+func TestAlterarContaSemCampoNaoGrava(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo)
+	a := contaComPerfil(repo, "ana.souza", time.Now())
+	if _, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{}); err != nil || repo.alteracoes != 0 {
+		t.Fatalf("erro = %v, gravações = %d", err, repo.alteracoes)
 	}
 }
