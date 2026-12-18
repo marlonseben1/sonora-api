@@ -1,6 +1,6 @@
 # Sonora — Banco de dados (MVP)
 
-> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1) e `00002_catalogo.sql` as do catálogo (3.2); escutas e favoritos vêm com as features deles.
+> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1), `00002_catalogo.sql` as do catálogo (3.2) e `00003_escutas.sql` a de escutas (3.3); favoritos vêm com o top 4.
 
 ## 1. Convenções
 
@@ -140,7 +140,7 @@ Capas: **as imagens não ficam no banco.** Ao copiar o álbum, a API baixa a cap
 | `id` | `uuid` PK | UUIDv7 (ordem de criação, usado no cursor) |
 | `usuario_id` | `uuid` FK ON DELETE CASCADE | |
 | `album_id` | `uuid` FK → `albuns` ON DELETE RESTRICT | |
-| `ouvida_em` | `date` NOT NULL | Nunca no futuro (conferido no service, que conhece o fuso do aparelho) |
+| `ouvida_em` | `date` NOT NULL | A partir de 1900-01-01 e nunca no futuro, conferido no service. Sem o fuso do aparelho, "hoje" é o do fuso mais adiantado (UTC+14) |
 | `nota` | `smallint` NOT NULL | `CHECK (nota BETWEEN 1 AND 10)`: 1 = ½ estrela, 10 = 5 estrelas |
 | `comentario` | `text` NULL | Até 500 caracteres; `CHECK (char_length(comentario) <= 500)` |
 | `criado_em`, `atualizado_em` | `timestamptz` NOT NULL | |
@@ -199,7 +199,7 @@ Se ficar caro com o crescimento, vira uma tabela de contadores atualizada no reg
 
 Quando dois release groups são mesclados no MusicBrainz, o MBID antigo passa a devolver o novo. Na re-sincronização:
 - Se o MBID novo **não** existe no nosso banco: atualiza `albuns.mbid` para o novo.
-- Se o MBID novo **já** existe: numa transação, aponta as `escutas` e `favoritos` do álbum antigo para o novo (resolvendo duplicata no top 4) e apaga o antigo. **Ainda não implementado** (entra com escutas e favoritos): por enquanto as duas linhas ficam, e o detalhe pelo MBID antigo responde com o álbum do MBID novo.
+- Se o MBID novo **já** existe: numa transação, aponta as `escutas` e `favoritos` do álbum antigo para o novo (resolvendo duplicata no top 4) e apaga o antigo. **Ainda não implementado** (issue #10): por enquanto as duas linhas ficam, e o detalhe pelo MBID antigo responde com o álbum do MBID novo. Escutas registradas depois disso vão para a cópia nova, e as antigas continuam na antiga.
 
 ## 7. Exclusão de conta (LGPD)
 

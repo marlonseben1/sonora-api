@@ -87,8 +87,11 @@ type Detalhe struct {
 } //	@name	Album
 
 var (
-	errAlbumNaoEncontrado   = errors.New("álbum não encontrado")
-	errCatalogoIndisponivel = errors.New("catálogo indisponível")
+	// ErrAlbumNaoEncontrado quer dizer que o MBID não existe no MusicBrainz, não é de um
+	// álbum ou EP, ou está mal formado.
+	ErrAlbumNaoEncontrado = errors.New("álbum não encontrado")
+	// ErrCatalogoIndisponivel quer dizer que o MusicBrainz falhou e não há cópia local.
+	ErrCatalogoIndisponivel = errors.New("catálogo indisponível")
 )
 
 // faixas é a coluna jsonb albuns.faixas.
