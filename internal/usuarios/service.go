@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -15,8 +16,12 @@ import (
 	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
 
-// tamanhoMaxNomeExibicao é o limite do nome de exibição, em caracteres (não bytes).
-const tamanhoMaxNomeExibicao = 30
+const (
+	// tamanhoMaxNomeExibicao é o limite do nome de exibição, em caracteres (não bytes).
+	tamanhoMaxNomeExibicao = 30
+	// tamanhoMaxBio é o limite da bio, em caracteres. A bio aceita quebra de linha.
+	tamanhoMaxBio = 160
+)
 
 type repositorio interface {
 	BuscarPorIdentidade(ctx context.Context, provedor, sub string) (Usuario, Identidade, bool, error)
@@ -27,6 +32,7 @@ type repositorio interface {
 	NomeUsuarioEmUso(ctx context.Context, nome string) (bool, error)
 	ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.UUID, nomeUsuario, nomeExibicao string, aceites []AceiteTermo, agora time.Time) error
 	RegistrarAceites(ctx context.Context, aceites []AceiteTermo) error
+	AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error
 }
 
 // Service tem as regras da conta.
@@ -181,24 +187,8 @@ func (s *Service) ConcluirPrimeiroAcesso(ctx context.Context, a ator.Ator, p Pri
 	p.NomeExibicao = strings.TrimSpace(p.NomeExibicao)
 
 	campos := validacao.Erros{}
-	switch problema := problemaNomeUsuario(p.NomeUsuario); {
-	case p.NomeUsuario == "":
-		campos["nomeUsuario"] = "obrigatorio"
-	case problema == "invalido":
-		campos["nomeUsuario"] = "nomeUsuarioInvalido"
-	case problema == "reservado":
-		campos["nomeUsuario"] = "reservado"
-	}
-	switch n := len([]rune(p.NomeExibicao)); {
-	case n == 0:
-		campos["nomeExibicao"] = "obrigatorio"
-	case n > tamanhoMaxNomeExibicao:
-		campos["nomeExibicao"] = "muitoLongo"
-	case strings.ContainsFunc(p.NomeExibicao, unicode.IsControl):
-		// Quebra de linha, tab e afins não cabem num nome de uma linha só, e o caractere
-		// nulo nem é aceito pelo Postgres.
-		campos["nomeExibicao"] = "caractereInvalido"
-	}
+	validarNomeUsuario(campos, p.NomeUsuario)
+	validarNomeExibicao(campos, p.NomeExibicao)
 	if !aceitaTodosVigentes(p.Aceites) {
 		campos["aceites"] = "obrigatorio"
 	}
@@ -215,6 +205,92 @@ func (s *Service) ConcluirPrimeiroAcesso(ctx context.Context, a ator.Ator, p Pri
 		return Conta{}, err
 	}
 	return s.MinhaConta(ctx, a)
+}
+
+// AlterarConta edita o perfil de quem chamou: nome de exibição, nome de usuário e bio, só os
+// campos enviados. O nome de usuário só troca 30 dias depois da última escolha (contando a do
+// primeiro acesso); mandar o mesmo nome de agora não conta como troca.
+func (s *Service) AlterarConta(ctx context.Context, a ator.Ator, alt AlteracaoConta) (Conta, error) {
+	u, ok, err := s.repo.BuscarPorID(ctx, a.UsuarioID)
+	if err != nil {
+		return Conta{}, err
+	}
+	if !ok {
+		return Conta{}, errUsuarioNaoEncontrado
+	}
+	// Nome de usuário e termos são escolhidos no primeiro acesso, não aqui.
+	if u.PrimeiroAcessoPendente() {
+		return Conta{}, errPrimeiroAcessoPendente
+	}
+
+	agora := s.agora().UTC()
+	campos := validacao.Erros{}
+	var m mudancaConta
+	if alt.NomeExibicao != nil {
+		nome := strings.TrimSpace(*alt.NomeExibicao)
+		validarNomeExibicao(campos, nome)
+		m.nomeExibicao = &nome
+	}
+	if alt.NomeUsuario != nil && *alt.NomeUsuario != *u.NomeUsuario {
+		validarNomeUsuario(campos, *alt.NomeUsuario)
+		definidoEm := u.NomeUsuarioDefinidoEm
+		if _, invalido := campos["nomeUsuario"]; !invalido && definidoEm != nil && agora.Before(definidoEm.Add(intervaloTrocaNomeUsuario)) {
+			campos["nomeUsuario"] = "trocaNomeUsuarioCedo"
+		}
+		m.nomeUsuario = alt.NomeUsuario
+	}
+	if alt.Bio != nil {
+		bio := strings.TrimSpace(*alt.Bio)
+		switch {
+		case utf8.RuneCountInString(bio) > tamanhoMaxBio:
+			campos["bio"] = "muitoLongo"
+		case strings.ContainsFunc(bio, func(r rune) bool {
+			return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
+		}):
+			campos["bio"] = "caractereInvalido"
+		}
+		m.bio = &bio
+	}
+	if len(campos) > 0 {
+		return Conta{}, campos
+	}
+
+	if m.nomeExibicao != nil || m.nomeUsuario != nil || m.bio != nil {
+		if err := s.repo.AlterarConta(ctx, a.UsuarioID, m, agora); err != nil {
+			if errors.Is(err, errTrocaNomeUsuarioCedo) {
+				// Outra request trocou o nome entre a leitura e a gravação.
+				return Conta{}, validacao.Erros{"nomeUsuario": "trocaNomeUsuarioCedo"}
+			}
+			return Conta{}, err
+		}
+	}
+	return s.MinhaConta(ctx, a)
+}
+
+// validarNomeUsuario confere o formato e a lista de reservados (não se está em uso).
+func validarNomeUsuario(campos validacao.Erros, nome string) {
+	switch problema := problemaNomeUsuario(nome); {
+	case nome == "":
+		campos["nomeUsuario"] = "obrigatorio"
+	case problema == "invalido":
+		campos["nomeUsuario"] = "nomeUsuarioInvalido"
+	case problema == "reservado":
+		campos["nomeUsuario"] = "reservado"
+	}
+}
+
+// validarNomeExibicao confere o nome já sem os espaços das pontas.
+func validarNomeExibicao(campos validacao.Erros, nome string) {
+	switch n := utf8.RuneCountInString(nome); {
+	case n == 0:
+		campos["nomeExibicao"] = "obrigatorio"
+	case n > tamanhoMaxNomeExibicao:
+		campos["nomeExibicao"] = "muitoLongo"
+	case strings.ContainsFunc(nome, unicode.IsControl):
+		// Quebra de linha, tab e afins não cabem num nome de uma linha só, e o caractere
+		// nulo nem é aceito pelo Postgres.
+		campos["nomeExibicao"] = "caractereInvalido"
+	}
 }
 
 // AceitarTermos registra o aceite das versões vigentes que a pessoa mandou. Versão que não

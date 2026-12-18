@@ -88,6 +88,36 @@ func (h *Handler) nomeUsuarioDisponivel(c *gin.Context) {
 	c.JSON(http.StatusOK, d)
 }
 
+// alterarConta
+//
+//	@Summary		Edita o perfil
+//	@Description	Só os campos enviados mudam (null conta como não enviado). nomeExibicao e nomeUsuario seguem as regras do primeiro acesso. O nome de usuário só troca 30 dias depois da última escolha, contando o primeiro acesso (a data liberada está em nomeUsuarioTrocavelEm no GET); mandar o nome atual não conta como troca. bio tem até 160 caracteres, aceita quebra de linha e vazia limpa a bio.
+//	@Tags			minha-conta
+//	@Security		Bearer
+//	@Accept			json
+//	@Produce		json
+//	@Param			corpo	body		AlteracaoConta	true	"Campos que mudam"
+//	@Success		200		{object}	Conta
+//	@Failure		400		{object}	httpx.RespostaErro	"requisicaoInvalida"
+//	@Failure		401		{object}	httpx.RespostaErro	"naoAutenticado"
+//	@Failure		403		{object}	httpx.RespostaErro	"primeiroAcessoPendente"
+//	@Failure		409		{object}	httpx.RespostaErro	"nomeUsuarioEmUso"
+//	@Failure		422		{object}	httpx.RespostaErro	"validacao: nomeUsuario (obrigatorio, nomeUsuarioInvalido, reservado, trocaNomeUsuarioCedo), nomeExibicao (obrigatorio, muitoLongo, caractereInvalido), bio (muitoLongo, caractereInvalido)"
+//	@Failure		429		{object}	httpx.RespostaErro	"limiteRequisicoes"
+//	@Router			/minha-conta [patch]
+func (h *Handler) alterarConta(c *gin.Context) {
+	var alt AlteracaoConta
+	if !httpx.LerJSON(c, &alt) {
+		return
+	}
+	conta, err := h.svc.AlterarConta(c.Request.Context(), httpx.AtorDe(c), alt)
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, conta)
+}
+
 type corpoAceites struct {
 	Aceites []Aceite `json:"aceites"`
 } //	@name	CorpoAceites

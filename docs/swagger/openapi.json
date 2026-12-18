@@ -124,6 +124,20 @@
         },
         "type": "object"
       },
+      "AlteracaoConta": {
+        "properties": {
+          "bio": {
+            "type": "string"
+          },
+          "nomeExibicao": {
+            "type": "string"
+          },
+          "nomeUsuario": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AlteracaoEscuta": {
         "properties": {
           "comentario": {
@@ -1158,6 +1172,102 @@
           }
         ],
         "summary": "Minha conta",
+        "tags": [
+          "minha-conta"
+        ]
+      },
+      "patch": {
+        "description": "Só os campos enviados mudam (null conta como não enviado). nomeExibicao e nomeUsuario seguem as regras do primeiro acesso. O nome de usuário só troca 30 dias depois da última escolha, contando o primeiro acesso (a data liberada está em nomeUsuarioTrocavelEm no GET); mandar o nome atual não conta como troca. bio tem até 160 caracteres, aceita quebra de linha e vazia limpa a bio.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlteracaoConta"
+              }
+            }
+          },
+          "description": "Campos que mudam",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "nomeUsuarioEmUso"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: nomeUsuario (obrigatorio, nomeUsuarioInvalido, reservado, trocaNomeUsuarioCedo), nomeExibicao (obrigatorio, muitoLongo, caractereInvalido), bio (muitoLongo, caractereInvalido)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Edita o perfil",
         "tags": [
           "minha-conta"
         ]

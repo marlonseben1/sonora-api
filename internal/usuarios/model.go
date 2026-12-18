@@ -105,6 +105,21 @@ type PrimeiroAcesso struct {
 	DeclaroIdadeMinima bool `json:"declaroIdadeMinima"`
 } //	@name	PrimeiroAcesso
 
+// AlteracaoConta é o corpo da edição do perfil: só os campos enviados mudam (null conta como
+// não enviado). bio vazia limpa a bio.
+type AlteracaoConta struct {
+	NomeExibicao *string `json:"nomeExibicao"`
+	NomeUsuario  *string `json:"nomeUsuario"`
+	Bio          *string `json:"bio"`
+} //	@name	AlteracaoConta
+
+// mudancaConta são as colunas que a edição do perfil grava; nil quer dizer "não mexe".
+type mudancaConta struct {
+	nomeExibicao *string
+	nomeUsuario  *string
+	bio          *string
+}
+
 // Disponibilidade diz se um nome de usuário pode ser escolhido e, se não, por quê.
 type Disponibilidade struct {
 	Disponivel bool `json:"disponivel"`
@@ -118,4 +133,5 @@ var (
 	errNomeUsuarioEmUso          = errors.New("nome de usuário em uso")
 	errPrimeiroAcessoPendente    = errors.New("primeiro acesso pendente")
 	errTermosPendentes           = errors.New("termos pendentes")
+	errTrocaNomeUsuarioCedo      = errors.New("troca de nome de usuário antes do prazo")
 )
