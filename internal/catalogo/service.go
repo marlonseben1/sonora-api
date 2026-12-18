@@ -44,7 +44,7 @@ var tiposAceitos = []string{"Album", "EP"}
 
 type repositorio interface {
 	BuscarPorMBID(ctx context.Context, mbid uuid.UUID) (Album, []ArtistaCreditado, bool, error)
-	Salvar(ctx context.Context, a Album, creditos []CreditoNovo) error
+	Salvar(ctx context.Context, a Album, creditos []CreditoNovo) (uuid.UUID, error)
 	TrocarMBID(ctx context.Context, antigo, novo uuid.UUID) error
 }
 
@@ -109,7 +109,7 @@ func (s *Service) Buscar(ctx context.Context, q, paginaTexto string) (PaginaBusc
 	r, err := s.mb.BuscarReleaseGroups(ctx, texto, tiposAceitos, porPagina, offset)
 	if err != nil {
 		if errors.Is(err, musicbrainz.ErrIndisponivel) {
-			return PaginaBusca{}, fmt.Errorf("%w: %w", errCatalogoIndisponivel, err)
+			return PaginaBusca{}, fmt.Errorf("%w: %w", ErrCatalogoIndisponivel, err)
 		}
 		return PaginaBusca{}, fmt.Errorf("buscar no MusicBrainz: %w", err)
 	}
@@ -133,7 +133,7 @@ func (s *Service) Buscar(ctx context.Context, q, paginaTexto string) (PaginaBusc
 			Ano:              anoDe(rg.DataLancamento),
 			TipoPrimario:     rg.TipoPrimario,
 			TiposSecundarios: rg.TiposSecundarios,
-			CapaURL:          capaURL(mbid),
+			CapaURL:          CapaURL(mbid),
 		})
 	}
 	s.guardarBusca(chave, p, agora)
@@ -174,37 +174,72 @@ func (s *Service) guardarBusca(chave string, p PaginaBusca, agora time.Time) {
 // cópia tem mais de 30 dias, sincroniza de novo. Se o MusicBrainz falhar e já houver cópia,
 // devolve a cópia: melhor um dado um pouco velho do que erro.
 func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error) {
+	c, err := s.copiaAtual(ctx, mbidTexto)
+	if err != nil {
+		return Detalhe{}, err
+	}
+	return detalheDe(c.album, c.artistas), nil
+}
+
+// AlbumCopiado é um álbum que já tem cópia local, com o id interno para outro domínio
+// apontar para ele (uma escuta, por exemplo).
+type AlbumCopiado struct {
+	ID      uuid.UUID
+	MBID    uuid.UUID
+	Titulo  string
+	Credito string
+	Ano     *int
+}
+
+// Garantir faz o mesmo que abrir o detalhe (copia na primeira vez, sincroniza a cópia velha,
+// usa a cópia se o MusicBrainz falhar) e devolve o álbum com o id interno.
+func (s *Service) Garantir(ctx context.Context, mbidTexto string) (AlbumCopiado, error) {
+	c, err := s.copiaAtual(ctx, mbidTexto)
+	if err != nil {
+		return AlbumCopiado{}, err
+	}
+	a := c.album
+	return AlbumCopiado{ID: a.ID, MBID: a.MBID, Titulo: a.Titulo, Credito: a.Credito, Ano: a.Ano}, nil
+}
+
+type copiaLocal struct {
+	album    Album
+	artistas []ArtistaCreditado
+}
+
+// copiaAtual acha a cópia local do álbum, copiando ou sincronizando do MusicBrainz quando
+// precisa.
+func (s *Service) copiaAtual(ctx context.Context, mbidTexto string) (copiaLocal, error) {
 	mbid, err := uuid.Parse(mbidTexto)
 	if err != nil {
-		return Detalhe{}, errAlbumNaoEncontrado
+		return copiaLocal{}, ErrAlbumNaoEncontrado
 	}
 
 	copia, artistas, temCopia, err := s.repo.BuscarPorMBID(ctx, mbid)
 	if err != nil {
-		return Detalhe{}, err
+		return copiaLocal{}, err
 	}
 	agora := s.agora()
 	if temCopia && agora.Sub(copia.SincronizadoEm) < validadeCopia {
-		return detalheDe(copia, artistas), nil
+		return copiaLocal{copia, artistas}, nil
 	}
 
 	// reserva é o que responder se o MusicBrainz falhar no meio do caminho: a cópia que já
 	// existe, mesmo velha.
-	var reserva *Detalhe
+	var reserva *copiaLocal
 	if temCopia {
-		d := detalheDe(copia, artistas)
-		reserva = &d
+		reserva = &copiaLocal{copia, artistas}
 	}
-	semMusicBrainz := func(err error) (Detalhe, error) {
+	semMusicBrainz := func(err error) (copiaLocal, error) {
 		switch {
 		case reserva != nil && (errors.Is(err, musicbrainz.ErrIndisponivel) || errors.Is(err, musicbrainz.ErrNaoEncontrado)):
 			return *reserva, nil
 		case errors.Is(err, musicbrainz.ErrNaoEncontrado):
-			return Detalhe{}, errAlbumNaoEncontrado
+			return copiaLocal{}, ErrAlbumNaoEncontrado
 		case errors.Is(err, musicbrainz.ErrIndisponivel):
-			return Detalhe{}, fmt.Errorf("%w: %w", errCatalogoIndisponivel, err)
+			return copiaLocal{}, fmt.Errorf("%w: %w", ErrCatalogoIndisponivel, err)
 		default:
-			return Detalhe{}, fmt.Errorf("sincronizar álbum com o MusicBrainz: %w", err)
+			return copiaLocal{}, fmt.Errorf("sincronizar álbum com o MusicBrainz: %w", err)
 		}
 	}
 
@@ -219,7 +254,7 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 	}
 	mbidAtual, err := uuid.Parse(rg.MBID)
 	if err != nil {
-		return Detalhe{}, fmt.Errorf("mbid inválido vindo do MusicBrainz %q: %w", rg.MBID, err)
+		return copiaLocal{}, fmt.Errorf("mbid inválido vindo do MusicBrainz %q: %w", rg.MBID, err)
 	}
 
 	// O MusicBrainz responde pelo mbid novo quando o álbum foi mesclado em outro. Se o novo
@@ -228,14 +263,14 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 	if mbidAtual != mbid {
 		outra, artistasOutra, temOutra, err := s.repo.BuscarPorMBID(ctx, mbidAtual)
 		if err != nil {
-			return Detalhe{}, err
+			return copiaLocal{}, err
 		}
 		if temOutra {
-			d := detalheDe(outra, artistasOutra)
+			c := copiaLocal{outra, artistasOutra}
 			if agora.Sub(outra.SincronizadoEm) < validadeCopia {
-				return d, nil
+				return c, nil
 			}
-			reserva = &d
+			reserva = &c
 		}
 		trocarMBID = temCopia && !temOutra
 	}
@@ -272,7 +307,7 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 		})
 		releaseMBID, err := uuid.Parse(escolhida.MBID)
 		if err != nil {
-			return Detalhe{}, fmt.Errorf("mbid de edição inválido vindo do MusicBrainz %q: %w", escolhida.MBID, err)
+			return copiaLocal{}, fmt.Errorf("mbid de edição inválido vindo do MusicBrainz %q: %w", escolhida.MBID, err)
 		}
 		lista, err := s.mb.Faixas(ctx, escolhida.MBID)
 		if err != nil {
@@ -289,7 +324,7 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 	for _, c := range rg.Creditos {
 		artistaMBID, err := uuid.Parse(c.ArtistaMBID)
 		if err != nil {
-			return Detalhe{}, fmt.Errorf("mbid de artista inválido vindo do MusicBrainz %q: %w", c.ArtistaMBID, err)
+			return copiaLocal{}, fmt.Errorf("mbid de artista inválido vindo do MusicBrainz %q: %w", c.ArtistaMBID, err)
 		}
 		creditos = append(creditos, CreditoNovo{
 			ArtistaMBID:   artistaMBID,
@@ -305,13 +340,13 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 	// meio, a cópia continua achável pelo mbid antigo.
 	if trocarMBID {
 		if err := s.repo.TrocarMBID(ctx, mbid, mbidAtual); err != nil {
-			return Detalhe{}, err
+			return copiaLocal{}, err
 		}
 	}
-	if err := s.repo.Salvar(ctx, novo, creditos); err != nil {
-		return Detalhe{}, err
+	if novo.ID, err = s.repo.Salvar(ctx, novo, creditos); err != nil {
+		return copiaLocal{}, err
 	}
-	return detalheDe(novo, artistasNovo), nil
+	return copiaLocal{novo, artistasNovo}, nil
 }
 
 func detalheDe(a Album, artistas []ArtistaCreditado) Detalhe {
@@ -336,7 +371,7 @@ func detalheDe(a Album, artistas []ArtistaCreditado) Detalhe {
 		TipoPrimario:     a.TipoPrimario,
 		TiposSecundarios: tipos,
 		Faixas:           f,
-		CapaURL:          capaURL(a.MBID),
+		CapaURL:          CapaURL(a.MBID),
 	}
 }
 
@@ -362,9 +397,9 @@ func anoDe(data string) *int {
 	return &ano
 }
 
-// capaURL aponta para a capa no Cover Art Archive. Por enquanto a API não guarda capas, então
+// CapaURL aponta para a capa no Cover Art Archive. Por enquanto a API não guarda capas, então
 // é sempre essa; se o álbum não tiver capa lá, o site cai no placeholder quando a imagem falha.
-func capaURL(mbid uuid.UUID) *string {
+func CapaURL(mbid uuid.UUID) *string {
 	u := "https://coverartarchive.org/release-group/" + mbid.String() + "/front-250"
 	return &u
 }

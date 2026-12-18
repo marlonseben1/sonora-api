@@ -32,6 +32,7 @@ import (
 	"github.com/marlonseben1/sonora-api/db"
 	"github.com/marlonseben1/sonora-api/internal/auth"
 	"github.com/marlonseben1/sonora-api/internal/catalogo"
+	"github.com/marlonseben1/sonora-api/internal/escutas"
 	"github.com/marlonseben1/sonora-api/internal/platform/config"
 	"github.com/marlonseben1/sonora-api/internal/platform/database"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
@@ -131,8 +132,11 @@ func servir() error {
 		autenticar, httpx.ConferirOrigem(cfg.SiteURL))
 	usuariosHandler := usuarios.NewHandler(contas, log)
 	usuarios.Rotas(v1, usuariosHandler, autenticar)
+	exigirCadastro := usuariosHandler.ExigirCadastroCompleto()
 	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
-	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, usuariosHandler.ExigirCadastroCompleto())
+	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, exigirCadastro)
+	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
+	escutas.Rotas(v1, escutas.NewHandler(escutasSvc, log), autenticar, exigirCadastro)
 
 	// Contrato e UI só em dev: o site lê o openapi.json direto do repo.
 	if cfg.Env == config.EnvDev {

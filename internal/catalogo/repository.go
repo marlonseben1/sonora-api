@@ -44,10 +44,10 @@ func (r *Repository) BuscarPorMBID(ctx context.Context, mbid uuid.UUID) (a Album
 }
 
 // Salvar grava o álbum pelo mbid (cria ou atualiza a cópia), os artistas do crédito e o
-// próprio crédito, tudo numa transação.
-func (r *Repository) Salvar(ctx context.Context, a Album, creditos []CreditoNovo) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var album struct{ ID uuid.UUID }
+// próprio crédito, tudo numa transação. Devolve o id da cópia.
+func (r *Repository) Salvar(ctx context.Context, a Album, creditos []CreditoNovo) (uuid.UUID, error) {
+	var album struct{ ID uuid.UUID }
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		err := tx.Raw(`
 			INSERT INTO albuns (mbid, titulo, credito, tipo_primario, tipos_secundarios,
 				data_lancamento, ano, release_mbid, faixas, sincronizado_em)
@@ -112,6 +112,7 @@ func (r *Repository) Salvar(ctx context.Context, a Album, creditos []CreditoNovo
 		}
 		return nil
 	})
+	return album.ID, err
 }
 
 // TrocarMBID passa a cópia para o mbid novo, depois que o MusicBrainz mesclou o álbum em

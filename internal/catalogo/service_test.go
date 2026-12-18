@@ -42,10 +42,14 @@ func (r *repoFalso) BuscarPorMBID(_ context.Context, mbid uuid.UUID) (Album, []A
 	return a.album, artistas, true, nil
 }
 
-func (r *repoFalso) Salvar(_ context.Context, a Album, creditos []CreditoNovo) error {
+func (r *repoFalso) Salvar(_ context.Context, a Album, creditos []CreditoNovo) (uuid.UUID, error) {
 	r.salvos++
+	a.ID = uuid.New()
+	if existente, ok := r.albuns[a.MBID]; ok {
+		a.ID = existente.album.ID
+	}
 	r.albuns[a.MBID] = &albumFalso{album: a, creditos: creditos}
-	return nil
+	return a.ID, nil
 }
 
 func (r *repoFalso) TrocarMBID(_ context.Context, antigo, novo uuid.UUID) error {
@@ -278,15 +282,15 @@ func TestBuscarMusicBrainzFora(t *testing.T) {
 	mb := novoMBFalso()
 	mb.erroBusca = musicbrainz.ErrIndisponivel
 	_, err := novoServiceTeste(novoRepoFalso(), mb).Buscar(t.Context(), "clube", "")
-	if !errors.Is(err, errCatalogoIndisponivel) {
-		t.Fatalf("erro = %v, quer errCatalogoIndisponivel", err)
+	if !errors.Is(err, ErrCatalogoIndisponivel) {
+		t.Fatalf("erro = %v, quer ErrCatalogoIndisponivel", err)
 	}
 }
 
 func TestDetalheMBIDInvalido(t *testing.T) {
 	mb := novoMBFalso()
 	_, err := novoServiceTeste(novoRepoFalso(), mb).Detalhe(t.Context(), "nao-e-uuid")
-	if !errors.Is(err, errAlbumNaoEncontrado) {
+	if !errors.Is(err, ErrAlbumNaoEncontrado) {
 		t.Fatalf("erro = %v", err)
 	}
 	if mb.chamadas != 0 {
@@ -377,9 +381,9 @@ func TestDetalheMusicBrainzFalha(t *testing.T) {
 		temCopia bool
 		querErro error
 	}{
-		{"fora, sem cópia", musicbrainz.ErrIndisponivel, false, errCatalogoIndisponivel},
+		{"fora, sem cópia", musicbrainz.ErrIndisponivel, false, ErrCatalogoIndisponivel},
 		{"fora, com cópia", musicbrainz.ErrIndisponivel, true, nil},
-		{"não encontrado, sem cópia", musicbrainz.ErrNaoEncontrado, false, errAlbumNaoEncontrado},
+		{"não encontrado, sem cópia", musicbrainz.ErrNaoEncontrado, false, ErrAlbumNaoEncontrado},
 		{"não encontrado, com cópia", musicbrainz.ErrNaoEncontrado, true, nil},
 	}
 	for _, c := range casos {
@@ -409,7 +413,7 @@ func TestDetalheTipoNaoAceito(t *testing.T) {
 	rg.TipoPrimario = "Single"
 	mb.releaseGroups[clubeMBID.String()] = rg
 	_, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
-	if !errors.Is(err, errAlbumNaoEncontrado) || repo.salvos != 0 {
+	if !errors.Is(err, ErrAlbumNaoEncontrado) || repo.salvos != 0 {
 		t.Fatalf("erro = %v, salvos = %d", err, repo.salvos)
 	}
 }
@@ -494,4 +498,28 @@ func TestDetalheMesclado(t *testing.T) {
 			t.Fatalf("detalhe = %+v", d)
 		}
 	})
+}
+
+func TestGarantirDevolveOIDDaCopia(t *testing.T) {
+	repo, mb := novoRepoFalso(), novoMBFalso()
+	s := novoServiceTeste(repo, mb)
+
+	novo, err := s.Garantir(t.Context(), clubeMBID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if novo.ID == uuid.Nil || novo.ID != repo.albuns[clubeMBID].album.ID || novo.Titulo != "Clube da Esquina" || *novo.Ano != 1972 {
+		t.Fatalf("copiado = %+v", novo)
+	}
+
+	// Com a cópia recente, devolve a mesma sem chamar o MusicBrainz.
+	chamadas := mb.chamadas
+	deNovo, err := s.Garantir(t.Context(), clubeMBID.String())
+	if err != nil || deNovo.ID != novo.ID || mb.chamadas != chamadas {
+		t.Fatalf("erro = %v, id = %v, chamadas = %d", err, deNovo.ID, mb.chamadas-chamadas)
+	}
+
+	if _, err := s.Garantir(t.Context(), "nao-e-uuid"); !errors.Is(err, ErrAlbumNaoEncontrado) {
+		t.Fatalf("mbid inválido: erro = %v", err)
+	}
 }

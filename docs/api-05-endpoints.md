@@ -77,6 +77,18 @@ Capas: todo objeto de álbum traz `capaUrl`, e o site usa só ela. Álbum copiad
 
 Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`**, igual a uma que não existe (não revela que existe).
 
+Regras das escutas:
+- **`ouvidaEm`** é só o dia (`AAAA-MM-DD`). Em outro formato, a resposta é `400 requisicaoInvalida`, e o mesmo vale para `albumMbid` que não é UUID.
+  - Antes de 1900-01-01: `422 foraDoIntervalo`.
+  - No futuro: `422 dataNoFuturo`. A API não sabe o fuso do aparelho, então aceita até "hoje" no fuso mais adiantado (UTC+14). O site impede data futura no seletor.
+- **`comentario`**: até 500 caracteres. Aceita quebra de linha e tab; outro caractere de controle dá `422 caractereInvalido`. Os espaços das pontas são cortados, e comentário vazio vira `null`.
+- **`POST`**: valida tudo antes de copiar o álbum. A cópia usa o mesmo caminho do detalhe, então também pode responder `404 albumNaoEncontrado` ou `503 catalogoIndisponivel`.
+- **Diário** (`GET /v1/minha-conta/escutas`): ordena por `ouvidaEm` e depois pela ordem de registro, mais recente primeiro.
+  - `limite` padrão 20, de 1 a 50; fora disso, `422 foraDoIntervalo`.
+  - Cursor adulterado: `400 requisicaoInvalida`.
+- **`GET /v1/albuns/{mbid}/minhas-escutas`** não chama o MusicBrainz. Álbum sem escuta (ou ainda sem cópia) volta com `notaAtual: null` e lista vazia.
+- Todas exigem o primeiro acesso concluído e os termos em dia (`403`). As três escritas dividem um limite de 60/min por usuário.
+
 ## 7. Perfis (`/v1/perfis`, só logado)
 
 | Método | Rota | Quem | O que faz | RF |
@@ -121,7 +133,7 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 
 | Status | `codigo` | Quando |
 |---|---|---|
-| 400 | `requisicaoInvalida` | JSON malformado, campo desconhecido, corpo acima de 64 KB |
+| 400 | `requisicaoInvalida` | JSON malformado, campo desconhecido, corpo acima de 64 KB, data fora de `AAAA-MM-DD`, UUID mal formado no corpo, cursor adulterado |
 | 401 | `naoAutenticado` | Sem token ou token inválido/expirado (o site tenta o refresh) |
 | 401 | `sessaoRevogada` | Refresh de sessão revogada, expirada ou com reuso detectado |
 | 403 | `primeiroAcessoPendente` | Rota que exige nome de usuário escolhido |

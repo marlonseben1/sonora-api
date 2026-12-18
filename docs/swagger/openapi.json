@@ -67,6 +67,28 @@
         },
         "type": "object"
       },
+      "AlbumEscuta": {
+        "properties": {
+          "ano": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "capaUrl": {
+            "nullable": true,
+            "type": "string"
+          },
+          "credito": {
+            "type": "string"
+          },
+          "mbid": {
+            "type": "string"
+          },
+          "titulo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "AlbumResumo": {
         "properties": {
           "ano": {
@@ -97,6 +119,25 @@
             "type": "array"
           },
           "titulo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AlteracaoEscuta": {
+        "properties": {
+          "comentario": {
+            "nullable": true,
+            "type": "string"
+          },
+          "nota": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ouvidaEm": {
+            "example": "2026-12-15",
+            "format": "date",
             "type": "string"
           }
         },
@@ -198,6 +239,54 @@
         },
         "type": "object"
       },
+      "Escuta": {
+        "properties": {
+          "album": {
+            "$ref": "#/components/schemas/AlbumEscuta"
+          },
+          "atualizadoEm": {
+            "type": "string"
+          },
+          "comentario": {
+            "nullable": true,
+            "type": "string"
+          },
+          "criadoEm": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nota": {
+            "description": "1 = ½ estrela, 10 = 5 estrelas",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ouvidaEm": {
+            "example": "2026-12-15",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EscutasDoAlbum": {
+        "properties": {
+          "escutas": {
+            "items": {
+              "$ref": "#/components/schemas/Escuta"
+            },
+            "type": "array"
+          },
+          "notaAtual": {
+            "description": "Nota da escuta mais recente; null se ainda não há escuta.",
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "Faixa": {
         "properties": {
           "disco": {
@@ -216,6 +305,29 @@
         },
         "type": "object"
       },
+      "NovaEscuta": {
+        "properties": {
+          "albumMbid": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "comentario": {
+            "nullable": true,
+            "type": "string"
+          },
+          "nota": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ouvidaEm": {
+            "example": "2026-12-15",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PaginaBusca": {
         "properties": {
           "itens": {
@@ -229,6 +341,22 @@
           },
           "temMais": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PaginaEscutas": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/Escuta"
+            },
+            "type": "array"
+          },
+          "proximoCursor": {
+            "description": "Vai no ?cursor= da próxima página; null quando acabou.",
+            "nullable": true,
+            "type": "string"
           }
         },
         "type": "object"
@@ -477,6 +605,74 @@
         ]
       }
     },
+    "/albuns/{mbid}/minhas-escutas": {
+      "get": {
+        "description": "Da mais recente para a mais antiga, com a nota atual (a da escuta mais recente). Sem escuta, notaAtual é null e a lista vem vazia. Não chama o MusicBrainz.",
+        "parameters": [
+          {
+            "description": "MBID do release group",
+            "in": "path",
+            "name": "mbid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscutasDoAlbum"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "albumNaoEncontrado (MBID mal formado)"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Minhas escutas de um álbum",
+        "tags": [
+          "albuns"
+        ]
+      }
+    },
     "/auth/google/iniciar": {
       "get": {
         "description": "Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch. Acima do limite de tentativas, redireciona para SITE_URL/entrar?erro=limiteRequisicoes.",
@@ -644,6 +840,293 @@
         ]
       }
     },
+    "/escutas": {
+      "post": {
+        "description": "nota vai de 1 (½ estrela) a 10 (5 estrelas). ouvidaEm é só o dia (AAAA-MM-DD), a partir de 1900-01-01 e nunca no futuro. comentario tem até 500 caracteres, aceita quebra de linha e vazio vira null. Se o álbum ainda não tem cópia local, ele é copiado do MusicBrainz antes (pode levar alguns segundos).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NovaEscuta"
+              }
+            }
+          },
+          "description": "A escuta",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escuta"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida (inclui data fora do formato AAAA-MM-DD e albumMbid que não é UUID)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "albumNaoEncontrado"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: albumMbid (obrigatorio), ouvidaEm (obrigatorio, dataNoFuturo, foraDoIntervalo), nota (obrigatorio, foraDoIntervalo), comentario (muitoLongo, caractereInvalido)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "catalogoIndisponivel"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Registra uma escuta",
+        "tags": [
+          "escutas"
+        ]
+      }
+    },
+    "/escutas/{id}": {
+      "delete": {
+        "description": "Escuta de outra pessoa responde 404, igual a uma que não existe.",
+        "parameters": [
+          {
+            "description": "Id da escuta",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "escutaNaoEncontrada"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Exclui uma escuta minha",
+        "tags": [
+          "escutas"
+        ]
+      },
+      "patch": {
+        "description": "Só os campos presentes mudam. comentario null (ou vazio) limpa o comentário; ouvidaEm e nota não podem ser null. Escuta de outra pessoa responde 404, igual a uma que não existe.",
+        "parameters": [
+          {
+            "description": "Id da escuta",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlteracaoEscuta"
+              }
+            }
+          },
+          "description": "Campos que mudam",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Escuta"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "escutaNaoEncontrada"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: ouvidaEm (obrigatorio, dataNoFuturo, foraDoIntervalo), nota (obrigatorio, foraDoIntervalo), comentario (muitoLongo, caractereInvalido)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Altera uma escuta minha",
+        "tags": [
+          "escutas"
+        ]
+      }
+    },
     "/minha-conta": {
       "get": {
         "description": "Dados da conta de quem chamou. Enquanto o primeiro acesso está pendente, traz nomeUsuarioSugerido para preencher o campo. termosPendentes lista as versões vigentes ainda não aceitas.",
@@ -736,6 +1219,93 @@
           }
         ],
         "summary": "Aceita versões novas dos documentos",
+        "tags": [
+          "minha-conta"
+        ]
+      }
+    },
+    "/minha-conta/escutas": {
+      "get": {
+        "description": "Minhas escutas da mais recente para a mais antiga (por data da escuta). Para a próxima página, mande o proximoCursor da anterior em cursor; null quer dizer que acabou.",
+        "parameters": [
+          {
+            "description": "proximoCursor da página anterior",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Escutas por página",
+            "in": "query",
+            "name": "limite",
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaEscutas"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida (cursor adulterado)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: limite (foraDoIntervalo)"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Meu diário",
         "tags": [
           "minha-conta"
         ]

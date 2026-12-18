@@ -13,7 +13,9 @@ import (
 // impede que alguém prenda memória do servidor mandando um corpo gigante.
 const tamanhoMaxCorpo = 64 << 10 // 64 KB
 
-var erroRequisicaoInvalida = Erro{
+// ErroRequisicaoInvalida é a resposta 400 para request que não dá para ler: JSON malformado,
+// campo desconhecido, corpo grande demais ou um parâmetro opaco (como o cursor) adulterado.
+var ErroRequisicaoInvalida = Erro{
 	Codigo:   "requisicaoInvalida",
 	Mensagem: "Não foi possível ler a requisição.",
 }
@@ -26,11 +28,11 @@ func LerJSON(c *gin.Context, destino any) bool {
 	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, tamanhoMaxCorpo))
 	d.DisallowUnknownFields()
 	if err := d.Decode(destino); err != nil {
-		AbortarComErro(c, http.StatusBadRequest, erroRequisicaoInvalida)
+		AbortarComErro(c, http.StatusBadRequest, ErroRequisicaoInvalida)
 		return false
 	}
 	if err := d.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		AbortarComErro(c, http.StatusBadRequest, erroRequisicaoInvalida)
+		AbortarComErro(c, http.StatusBadRequest, ErroRequisicaoInvalida)
 		return false
 	}
 	return true

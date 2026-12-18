@@ -77,12 +77,12 @@ func (h *Handler) responderErro(c *gin.Context, err error) {
 	switch {
 	case errors.As(err, &campos):
 		httpx.AbortarComErro(c, http.StatusUnprocessableEntity, httpx.ErroValidacao(campos))
-	case errors.Is(err, errAlbumNaoEncontrado):
+	case errors.Is(err, ErrAlbumNaoEncontrado):
 		httpx.AbortarComErro(c, http.StatusNotFound, httpx.Erro{
 			Codigo:   "albumNaoEncontrado",
 			Mensagem: "Álbum não encontrado.",
 		})
-	case errors.Is(err, errCatalogoIndisponivel):
+	case errors.Is(err, ErrCatalogoIndisponivel):
 		// Fica no log para dar para notar um bloqueio do lado do MusicBrainz.
 		h.log.WarnContext(c.Request.Context(), "catálogo indisponível",
 			slog.String("requestId", c.GetString("requestId")), slog.Any("erro", err))
