@@ -132,7 +132,7 @@ Proposta (redirect, sem script do Google no site):
 
 - **Access token**: JWT de 15 min, só na memória da aba. Vai em `Authorization: Bearer` nas outras rotas.
 - **Refresh token**: opaco, 30 dias, rotativo, guardado como hash. Cookie `sonora_rt` com `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth`.
-- **Reuso detectado** (refresh antigo usado de novo) → revoga a sessão inteira.
+- **Reuso detectado** (refresh antigo usado de novo) → revoga a sessão inteira. Sem janela de tolerância: se a resposta de um refresh se perde na rede e o site repete com o cookie antigo, a pessoa precisa entrar de novo. Decisão consciente: mais segurança em troca de um login a mais em rede ruim.
 - **Cookie do login** (`sonora_login`, passo 2): `state`, `code_verifier` e `voltarPara`, assinado com HMAC (`COOKIE_SECRET`), 10 min, `Path=/v1/auth/google`, apagado no retorno. É `SameSite=Lax`, e não `Strict`, porque a volta do Google é uma navegação vinda de outro site e um cookie `Strict` não iria junto.
 - **Falha no login** (passo 4): o retorno é uma navegação do navegador, então nunca responde JSON. Pessoa cancelou no Google → `SITE_URL/entrar`. Outras falhas → `SITE_URL/entrar?erro=<codigo>` (códigos em `api-05-endpoints.md`, seção 3).
 - **`Secure`** nos cookies só quando `API_URL` é `https://`: em dev, com a API em `http://localhost`, alguns navegadores descartam cookie `Secure`.

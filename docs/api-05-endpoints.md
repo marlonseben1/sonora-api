@@ -37,6 +37,7 @@ Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
 | Pessoa cancelou no Google | `/entrar` (sem mensagem) |
 | `state` ausente, errado ou expirado (mais de 10 min na tela do Google), ou `code` recusado | `/entrar?erro=loginExpirado` |
 | Conta Google com e-mail não verificado | `/entrar?erro=emailNaoVerificado` |
+| Mais de 10 tentativas por minuto do mesmo IP em `/v1/auth/google/*` | `/entrar?erro=limiteRequisicoes` |
 | Google fora ou qualquer outra falha | `/entrar?erro=erroInterno` |
 
 ## 4. Minha conta (`/v1/minha-conta`)
@@ -131,7 +132,7 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 
 | Rota | Limite |
 |---|---|
-| `/v1/auth/google/*` | 10/min por IP |
+| `/v1/auth/google/*` | 10/min por IP, somando início e retorno. São páginas do navegador: o excesso redireciona para `/entrar?erro=limiteRequisicoes` em vez do `429` |
 | `/v1/auth/refresh` | 30/min por IP |
 | `/v1/albuns/busca` | 30/min por usuário (além da fila global de 1 req/s ao MusicBrainz) |
 | `/v1/albuns/{mbid}` | 60/min por usuário |
@@ -149,7 +150,7 @@ Escuta de outra pessoa em `PATCH`/`DELETE` responde **`404 escutaNaoEncontrada`*
 - [ ] Perfil de conta em exclusão → `404` no perfil e no diário.
 - [ ] `/v1/perfis/*` sem login → `401`.
 - [ ] Usuário sem primeiro acesso → `403` em escutas, catálogo e favoritos.
-- [ ] Refresh já usado → `401 sessao_revogada` **e** a sessão inteira fica revogada (o refresh mais novo também deixa de funcionar).
+- [ ] Refresh já usado → `401 sessaoRevogada` **e** a sessão inteira fica revogada (o refresh mais novo também deixa de funcionar).
 - [ ] `voltarPara` com URL absoluta ou `//outro.site` é ignorado (sem open redirect).
 - [ ] `state` errado ou ausente no retorno do Google → erro, sem criar sessão.
 - [ ] Rotas com cookie rejeitam `Origin` fora da lista.

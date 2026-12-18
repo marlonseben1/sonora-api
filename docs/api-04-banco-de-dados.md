@@ -167,6 +167,7 @@ Salvar o top 4 substitui a lista inteira numa transação (apaga as linhas do us
 | `usuarios (nome_usuario)` UNIQUE | Abrir perfil por `/@usuario` e disponibilidade do nome |
 | `identidades (provedor, sub)` UNIQUE | Login |
 | `tokens_refresh (hash)` UNIQUE | Refresh |
+| `tokens_refresh (sessao_id)` | Apagar sessão sem varrer a tabela no `ON DELETE CASCADE` |
 | `sessoes (usuario_id) WHERE revogada_em IS NULL` | "Sair de todos" |
 | `albuns (mbid)` / `artistas (mbid)` UNIQUE | Achar a cópia local |
 
@@ -222,7 +223,7 @@ Criados por um script de init do container do Postgres (dev) e por SQL manual em
 - `db/migrations/NNNNN_descricao.sql` com `-- +goose Up` e `-- +goose Down`.
 - **Nunca editar uma migração já aplicada** em qualquer ambiente; corrigir com uma nova (RNF-OPS-04).
 - Embutidas no binário com `embed` e executadas por `api migrate up`.
-- Primeira migração: as 10 tabelas, índices e `CHECK`s deste documento. Segunda: permissões do `sonora_app`.
+- Uma migração por feature, com as tabelas, índices e `CHECK`s dela. A primeira, `00001_contas.sql`, traz as tabelas de conta e login (3.1) e também as permissões do `sonora_app` (`GRANT USAGE` no schema e `ALTER DEFAULT PRIVILEGES`), que valem para as tabelas das migrações seguintes.
 
 ## 10. Fica para depois
 

@@ -59,18 +59,17 @@ func NewHandler(svc *Service, log *slog.Logger, apiURL, siteURL string, chaveCoo
 // iniciar
 //
 //	@Summary		Começa o login com Google
-//	@Description	Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch.
+//	@Description	Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch. Acima do limite de tentativas, redireciona para SITE_URL/entrar?erro=limiteRequisicoes.
 //	@Tags			auth
 //	@Param			voltarPara	query	string	false	"Caminho do site para voltar depois do login (só caminho relativo, como /diario)"
 //	@Success		302
-//	@Failure		429	{object}	httpx.RespostaErro	"limiteRequisicoes"
 //	@Router			/auth/google/iniciar [get]
 func (h *Handler) iniciar(c *gin.Context) {
-	inicio := h.svc.IniciarLogin()
+	inicio := h.svc.IniciarLogin(c.Query("voltarPara"))
 	valor, err := assinarCookieLogin(cookieLogin{
 		State:      inicio.State,
 		Verifier:   inicio.Verifier,
-		VoltarPara: caminhoSeguro(c.Query("voltarPara")),
+		VoltarPara: inicio.VoltarPara,
 		ExpiraEm:   time.Now().Add(duracaoCookieLogin).Unix(),
 	}, h.chaveCookie)
 	if err != nil {
@@ -96,13 +95,12 @@ func (h *Handler) iniciar(c *gin.Context) {
 // retorno
 //
 //	@Summary		Volta do Google
-//	@Description	Confere o state, troca o code, abre a sessão, grava o cookie sonora_rt e redireciona para SITE_URL/entrar/concluido ou /primeiro-acesso (com ?voltarPara=). Em falha, redireciona para SITE_URL/entrar?erro=loginExpirado|emailNaoVerificado|erroInterno; Google cancelado volta para /entrar sem erro.
+//	@Description	Confere o state, troca o code, abre a sessão, grava o cookie sonora_rt e redireciona para SITE_URL/entrar/concluido ou /primeiro-acesso (com ?voltarPara=). Em falha, redireciona para SITE_URL/entrar?erro=loginExpirado|emailNaoVerificado|limiteRequisicoes|erroInterno; Google cancelado volta para /entrar sem erro.
 //	@Tags			auth
 //	@Param			code	query	string	false	"Code do Google"
 //	@Param			state	query	string	false	"State gerado no início"
 //	@Param			error	query	string	false	"Erro do Google (access_denied quando a pessoa cancela)"
 //	@Success		302
-//	@Failure		429	{object}	httpx.RespostaErro	"limiteRequisicoes"
 //	@Router			/auth/google/retorno [get]
 func (h *Handler) retorno(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
@@ -128,13 +126,16 @@ func (h *Handler) retorno(c *gin.Context) {
 		return
 	}
 
-	login, err := lerCookieLogin(valor, h.chaveCookie, time.Now())
-	if err != nil || c.Query("code") == "" || !mesmoState(c.Query("state"), login.State) {
-		h.falharLogin(c, erroLoginExpirado)
-		return
-	}
-
-	entrada, err := h.svc.Entrar(c.Request.Context(), c.Query("code"), login.Verifier, c.Request.UserAgent())
+	// Cookie ausente, adulterado ou expirado vira um login vazio: sem state esperado, o
+	// service recusa a tentativa.
+	login, _ := lerCookieLogin(valor, h.chaveCookie, time.Now())
+	entrada, err := h.svc.Entrar(c.Request.Context(), TentativaLogin{
+		Code:          c.Query("code"),
+		StateRecebido: c.Query("state"),
+		StateEsperado: login.State,
+		Verifier:      login.Verifier,
+		UserAgent:     c.Request.UserAgent(),
+	})
 	switch {
 	case errors.Is(err, ErrLoginExpirado):
 		h.falharLogin(c, erroLoginExpirado)
@@ -276,19 +277,4 @@ func (h *Handler) erroInterno(c *gin.Context, err error) {
 	h.log.ErrorContext(c.Request.Context(), "erro interno",
 		slog.String("requestId", c.GetString("requestId")), slog.Any("erro", err))
 	httpx.AbortarComErro(c, http.StatusInternalServerError, httpx.ErroInterno)
-}
-
-// caminhoSeguro aceita só caminho relativo do site (/diario, /@ana?aba=top4). Qualquer coisa
-// que possa levar a outro site (https://…, //outro.site, /\outro.site) vira "", e o login
-// volta para a página padrão. Sem isso, a API viraria um redirecionador aberto.
-func caminhoSeguro(voltarPara string) string {
-	if len(voltarPara) > 512 || !strings.HasPrefix(voltarPara, "/") ||
-		strings.HasPrefix(voltarPara, "//") || strings.ContainsAny(voltarPara, "\\\r\n\t") {
-		return ""
-	}
-	u, err := url.Parse(voltarPara)
-	if err != nil || u.Scheme != "" || u.Host != "" {
-		return ""
-	}
-	return voltarPara
 }

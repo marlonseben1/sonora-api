@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -19,6 +21,9 @@ import (
 type repoFalso struct {
 	sessoes map[uuid.UUID]*Sessao
 	tokens  []*TokenRefresh
+	// antesDeRotacionar roda no início do Rotacionar, para simular outra request mexendo no
+	// banco entre a busca e a rotação.
+	antesDeRotacionar func()
 }
 
 func novoRepoFalso() *repoFalso {
@@ -41,6 +46,13 @@ func (r *repoFalso) BuscarToken(_ context.Context, hash []byte) (TokenRefresh, S
 }
 
 func (r *repoFalso) Rotacionar(_ context.Context, antigoID uuid.UUID, novo TokenRefresh, expira time.Time) (bool, error) {
+	if r.antesDeRotacionar != nil {
+		r.antesDeRotacionar()
+	}
+	s := r.sessoes[novo.SessaoID]
+	if s.RevogadaEm != nil {
+		return false, nil
+	}
 	for _, t := range r.tokens {
 		if t.ID == antigoID {
 			if t.UsadoEm != nil {
@@ -50,7 +62,6 @@ func (r *repoFalso) Rotacionar(_ context.Context, antigoID uuid.UUID, novo Token
 		}
 	}
 	r.tokens = append(r.tokens, &novo)
-	s := r.sessoes[novo.SessaoID]
 	s.UltimoUsoEm, s.ExpiraEm = novo.CriadoEm, expira
 	return true, nil
 }
@@ -72,15 +83,17 @@ func (r *repoFalso) RevogarSessoesDoUsuario(_ context.Context, usuarioID uuid.UU
 }
 
 type provedorFalso struct {
-	conta usuarios.ContaGoogle
-	err   error
+	conta  usuarios.ContaGoogle
+	err    error
+	trocas int
 }
 
-func (p provedorFalso) URLDeLogin(state, _ string) string {
+func (p *provedorFalso) URLDeLogin(state, _ string) string {
 	return "https://google.test/?state=" + state
 }
 
-func (p provedorFalso) Trocar(context.Context, string, string) (usuarios.ContaGoogle, error) {
+func (p *provedorFalso) Trocar(context.Context, string, string) (usuarios.ContaGoogle, error) {
+	p.trocas++
 	return p.conta, p.err
 }
 
@@ -95,17 +108,21 @@ func (c contasFalsas) EntrarComGoogle(context.Context, usuarios.ContaGoogle) (us
 var chaveTeste = []byte("chave-de-teste-com-mais-de-32-bytes!!")
 
 type cenario struct {
-	svc   *Service
-	repo  *repoFalso
-	agora time.Time
+	svc      *Service
+	repo     *repoFalso
+	provedor *provedorFalso
+	agora    time.Time
 }
 
 func novoCenario(t *testing.T, u usuarios.Usuario, provedorErr error) *cenario {
 	t.Helper()
 	// Relógio real: o Validar do access token confere a validade contra o horário de agora.
-	c := &cenario{repo: novoRepoFalso(), agora: time.Now().UTC().Truncate(time.Second)}
-	c.svc = NewService(c.repo, provedorFalso{conta: usuarios.ContaGoogle{Sub: "123"}, err: provedorErr},
-		contasFalsas{usuario: u}, token.New(chaveTeste))
+	c := &cenario{
+		repo:     novoRepoFalso(),
+		provedor: &provedorFalso{conta: usuarios.ContaGoogle{Sub: "123"}, err: provedorErr},
+		agora:    time.Now().UTC().Truncate(time.Second),
+	}
+	c.svc = NewService(c.repo, c.provedor, contasFalsas{usuario: u}, token.New(chaveTeste))
 	c.svc.agora = func() time.Time { return c.agora }
 	return c
 }
@@ -114,9 +131,14 @@ func usuarioCom(nomeUsuario *string) usuarios.Usuario {
 	return usuarios.Usuario{ID: uuid.Must(uuid.NewV7()), NomeUsuario: nomeUsuario}
 }
 
+// tentativaValida é uma volta do Google com o mesmo state que o início guardou.
+func tentativaValida() TentativaLogin {
+	return TentativaLogin{Code: "code", StateRecebido: "state", StateEsperado: "state", Verifier: "verifier", UserAgent: "Mozilla/5.0"}
+}
+
 func (c *cenario) entrar(t *testing.T) Entrada {
 	t.Helper()
-	e, err := c.svc.Entrar(context.Background(), "code", "verifier", "Mozilla/5.0")
+	e, err := c.svc.Entrar(context.Background(), tentativaValida())
 	if err != nil {
 		t.Fatalf("Entrar: %v", err)
 	}
@@ -154,7 +176,7 @@ func TestEntrarComPrimeiroAcessoConcluido(t *testing.T) {
 func TestEntrarSemEmailVerificadoNaoAbreSessao(t *testing.T) {
 	c := novoCenario(t, usuarioCom(nil), ErrEmailNaoVerificado)
 
-	_, err := c.svc.Entrar(context.Background(), "code", "verifier", "")
+	_, err := c.svc.Entrar(context.Background(), tentativaValida())
 
 	if !errors.Is(err, ErrEmailNaoVerificado) {
 		t.Fatalf("esperava ErrEmailNaoVerificado, veio %v", err)
@@ -264,5 +286,117 @@ func TestSairDeTodosRevogaSoAsSessoesDeQuemChamou(t *testing.T) {
 	}
 	if outra.RevogadaEm != nil {
 		t.Error("revogou a sessão de outra pessoa")
+	}
+}
+
+func TestIniciarLoginSoAceitaVoltarParaDoProprioSite(t *testing.T) {
+	c := novoCenario(t, usuarioCom(nil), nil)
+	casos := map[string]string{
+		"/diario":                      "/diario",
+		"/@ana?aba=top4":               "/@ana?aba=top4",
+		"":                             "",
+		"diario":                       "",
+		"https://outro.site":           "",
+		"//outro.site":                 "",
+		"/\\outro.site":                "",
+		"/diario\r\nX: y":              "",
+		"javascript:alert(1)":          "",
+		"/" + strings.Repeat("a", 512): "",
+	}
+	for pedido, want := range casos {
+		if got := c.svc.IniciarLogin(pedido).VoltarPara; got != want {
+			t.Errorf("IniciarLogin(%q).VoltarPara = %q, esperava %q", pedido, got, want)
+		}
+	}
+}
+
+func TestEntrarComStateErradoOuAusenteNaoAbreSessao(t *testing.T) {
+	casos := map[string]func(*TentativaLogin){
+		"state diferente":          func(l *TentativaLogin) { l.StateRecebido = "outro" },
+		"sem state na URL":         func(l *TentativaLogin) { l.StateRecebido = "" },
+		"sem cookie do login":      func(l *TentativaLogin) { l.StateEsperado = "" },
+		"sem state nos dois lados": func(l *TentativaLogin) { l.StateRecebido, l.StateEsperado = "", "" },
+		"sem code":                 func(l *TentativaLogin) { l.Code = "" },
+	}
+	for nome, estragar := range casos {
+		t.Run(nome, func(t *testing.T) {
+			c := novoCenario(t, usuarioCom(nil), nil)
+			l := tentativaValida()
+			estragar(&l)
+
+			_, err := c.svc.Entrar(context.Background(), l)
+
+			if !errors.Is(err, ErrLoginExpirado) {
+				t.Fatalf("esperava ErrLoginExpirado, veio %v", err)
+			}
+			if c.provedor.trocas != 0 {
+				t.Error("trocou o code no Google mesmo com o state inválido")
+			}
+			if len(c.repo.sessoes) != 0 {
+				t.Error("abriu sessão com o state inválido")
+			}
+		})
+	}
+}
+
+func TestEntrarGravaUserAgentValidoECortado(t *testing.T) {
+	c := novoCenario(t, usuarioCom(nil), nil)
+	l := tentativaValida()
+	l.UserAgent = "Navegador\xff" + strings.Repeat("é", 300)
+
+	if _, err := c.svc.Entrar(context.Background(), l); err != nil {
+		t.Fatalf("Entrar: %v", err)
+	}
+
+	for _, s := range c.repo.sessoes {
+		if !utf8.ValidString(s.UserAgent) {
+			t.Errorf("user agent gravado com UTF-8 inválido: %q", s.UserAgent)
+		}
+		if n := utf8.RuneCountInString(s.UserAgent); n != tamanhoMaxUserAgent {
+			t.Errorf("user agent com %d caracteres, esperava %d", n, tamanhoMaxUserAgent)
+		}
+	}
+}
+
+func TestRenovarQuandoOutraRequestRotacionaAntesRevogaASessao(t *testing.T) {
+	c := novoCenario(t, usuarioCom(nil), nil)
+	e := c.entrar(t)
+	// Outra request usa o mesmo refresh entre a busca e a rotação desta.
+	c.repo.antesDeRotacionar = func() {
+		agora := c.agora
+		c.repo.tokens[0].UsadoEm = &agora
+	}
+
+	_, err := c.svc.Renovar(context.Background(), e.Refresh)
+
+	if !errors.Is(err, ErrSessaoRevogada) {
+		t.Fatalf("esperava ErrSessaoRevogada, veio %v", err)
+	}
+	for _, s := range c.repo.sessoes {
+		if s.MotivoRevogacao == nil || *s.MotivoRevogacao != motivoReusoDetectado {
+			t.Errorf("motivo da revogação: %v, esperava %q", s.MotivoRevogacao, motivoReusoDetectado)
+		}
+	}
+}
+
+func TestRenovarNaoRessuscitaSessaoQueSaiuNoMeioDoCaminho(t *testing.T) {
+	c := novoCenario(t, usuarioCom(nil), nil)
+	e := c.entrar(t)
+	// A pessoa clica em sair em outra aba enquanto esta faz o refresh.
+	c.repo.antesDeRotacionar = func() {
+		for _, s := range c.repo.sessoes {
+			_ = c.repo.RevogarSessao(context.Background(), s.ID, motivoLogout, c.agora)
+		}
+	}
+
+	_, err := c.svc.Renovar(context.Background(), e.Refresh)
+
+	if !errors.Is(err, ErrSessaoRevogada) {
+		t.Fatalf("esperava ErrSessaoRevogada, veio %v", err)
+	}
+	for _, s := range c.repo.sessoes {
+		if s.MotivoRevogacao == nil || *s.MotivoRevogacao != motivoLogout {
+			t.Errorf("motivo da revogação: %v, esperava continuar %q", s.MotivoRevogacao, motivoLogout)
+		}
 	}
 }

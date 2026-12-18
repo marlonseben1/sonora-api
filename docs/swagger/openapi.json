@@ -57,7 +57,7 @@
   "paths": {
     "/auth/google/iniciar": {
       "get": {
-        "description": "Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch.",
+        "description": "Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch. Acima do limite de tentativas, redireciona para SITE_URL/entrar?erro=limiteRequisicoes.",
         "parameters": [
           {
             "description": "Caminho do site para voltar depois do login (só caminho relativo, como /diario)",
@@ -71,16 +71,6 @@
         "responses": {
           "302": {
             "description": "Found"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RespostaErro"
-                }
-              }
-            },
-            "description": "limiteRequisicoes"
           }
         },
         "summary": "Começa o login com Google",
@@ -91,7 +81,7 @@
     },
     "/auth/google/retorno": {
       "get": {
-        "description": "Confere o state, troca o code, abre a sessão, grava o cookie sonora_rt e redireciona para SITE_URL/entrar/concluido ou /primeiro-acesso (com ?voltarPara=). Em falha, redireciona para SITE_URL/entrar?erro=loginExpirado|emailNaoVerificado|erroInterno; Google cancelado volta para /entrar sem erro.",
+        "description": "Confere o state, troca o code, abre a sessão, grava o cookie sonora_rt e redireciona para SITE_URL/entrar/concluido ou /primeiro-acesso (com ?voltarPara=). Em falha, redireciona para SITE_URL/entrar?erro=loginExpirado|emailNaoVerificado|limiteRequisicoes|erroInterno; Google cancelado volta para /entrar sem erro.",
         "parameters": [
           {
             "description": "Code do Google",
@@ -121,16 +111,6 @@
         "responses": {
           "302": {
             "description": "Found"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RespostaErro"
-                }
-              }
-            },
-            "description": "limiteRequisicoes"
           }
         },
         "summary": "Volta do Google",

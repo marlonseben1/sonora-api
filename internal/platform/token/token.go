@@ -13,14 +13,14 @@ import (
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
 )
 
-// Duracao é a vida do access token. Curta porque ele não é conferido no banco: uma sessão
+// duracao é a vida do access token. Curta porque ele não é conferido no banco: uma sessão
 // revogada continua aceita até o token dela expirar.
-const Duracao = 15 * time.Minute
+const duracao = 15 * time.Minute
 
 const emissor = "sonora-api"
 
-// ErrInvalido cobre token malformado, com assinatura errada ou expirado.
-var ErrInvalido = errors.New("token inválido")
+// errInvalido cobre token malformado, com assinatura errada ou expirado.
+var errInvalido = errors.New("token inválido")
 
 type claims struct {
 	SessaoID string `json:"sid"`
@@ -37,9 +37,9 @@ func New(chave []byte) *Assinador {
 	return &Assinador{chave: chave}
 }
 
-// Emitir cria um access token para a sessão do ator, válido por Duracao a partir de agora.
+// Emitir cria um access token para a sessão do ator, válido por duracao a partir de agora.
 func (a *Assinador) Emitir(at ator.Ator, agora time.Time) (string, time.Time, error) {
-	expira := agora.Add(Duracao)
+	expira := agora.Add(duracao)
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		SessaoID: at.SessaoID.String(),
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -66,16 +66,16 @@ func (a *Assinador) Validar(bruto string) (ator.Ator, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
-		return ator.Ator{}, ErrInvalido
+		return ator.Ator{}, errInvalido
 	}
 
 	usuarioID, err := uuid.Parse(c.Subject)
 	if err != nil {
-		return ator.Ator{}, ErrInvalido
+		return ator.Ator{}, errInvalido
 	}
 	sessaoID, err := uuid.Parse(c.SessaoID)
 	if err != nil {
-		return ator.Ator{}, ErrInvalido
+		return ator.Ator{}, errInvalido
 	}
 	return ator.Ator{UsuarioID: usuarioID, SessaoID: sessaoID}, nil
 }

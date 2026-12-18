@@ -55,6 +55,11 @@ CREATE TABLE tokens_refresh (
     usado_em  timestamptz
 );
 
+-- Cada refresh deixa uma linha, então a tabela cresce rápido. Sem este índice, apagar uma
+-- sessão (logout antigo limpo pela rotina, exclusão de conta) varreria a tabela inteira
+-- atrás dos tokens dela no ON DELETE CASCADE.
+CREATE INDEX tokens_refresh_por_sessao ON tokens_refresh (sessao_id);
+
 CREATE TABLE aceites_termos (
     usuario_id uuid        NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
     documento  text        NOT NULL CHECK (documento IN ('termos', 'privacidade')),

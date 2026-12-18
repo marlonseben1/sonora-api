@@ -49,10 +49,13 @@ func (r *Repository) BuscarToken(ctx context.Context, hash []byte) (t TokenRefre
 	return t, s, true, nil
 }
 
+// errNaoRotacionou desfaz a transação do Rotacionar sem ser um erro para quem chamou.
+var errNaoRotacionou = errors.New("refresh já usado ou sessão revogada")
+
 // Rotacionar marca o refresh antigo como usado, grava o novo e estende a sessão, tudo junto.
-// Devolve false sem mudar nada se o antigo já tinha sido usado: outra request chegou antes.
+// Devolve false sem mudar nada se, desde a busca, outra request usou o refresh antigo ou a
+// sessão foi revogada (por exemplo, a pessoa saiu em outra aba).
 func (r *Repository) Rotacionar(ctx context.Context, antigoID uuid.UUID, novo TokenRefresh, expira time.Time) (bool, error) {
-	rotacionou := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// O "usado_em IS NULL" no UPDATE faz do Postgres o juiz: com duas requests ao mesmo
 		// tempo, só uma muda a linha.
@@ -63,23 +66,28 @@ func (r *Repository) Rotacionar(ctx context.Context, antigoID uuid.UUID, novo To
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil
+			return errNaoRotacionou
 		}
 		if err := tx.Create(&novo).Error; err != nil {
 			return err
 		}
-		err := tx.Model(&Sessao{}).Where("id = ?", novo.SessaoID).
-			Updates(map[string]any{"ultimo_uso_em": novo.CriadoEm, "expira_em": expira}).Error
-		if err != nil {
-			return err
+		res = tx.Model(&Sessao{}).Where("id = ? AND revogada_em IS NULL", novo.SessaoID).
+			Updates(map[string]any{"ultimo_uso_em": novo.CriadoEm, "expira_em": expira})
+		if res.Error != nil {
+			return res.Error
 		}
-		rotacionou = true
+		if res.RowsAffected == 0 {
+			return errNaoRotacionou
+		}
 		return nil
 	})
+	if errors.Is(err, errNaoRotacionou) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("rotacionar refresh: %w", err)
 	}
-	return rotacionou, nil
+	return true, nil
 }
 
 // RevogarSessao revoga uma sessão. Sessão já revogada fica como estava.

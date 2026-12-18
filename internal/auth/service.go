@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,20 +49,51 @@ func NewService(repo repositorio, p provedor, c contas, tokens *token.Assinador)
 	return &Service{repo: repo, provedor: p, contas: c, tokens: tokens, agora: time.Now}
 }
 
-// InicioLogin é o que o handler precisa para mandar a pessoa ao Google. State e Verifier
-// ficam guardados no navegador (cookie assinado) até o retorno.
+// InicioLogin é o que o handler precisa para mandar a pessoa ao Google. State, Verifier e
+// VoltarPara ficam guardados no navegador (cookie assinado) até o retorno.
 type InicioLogin struct {
-	URL      string
-	State    string
-	Verifier string
+	URL        string
+	State      string
+	Verifier   string
+	VoltarPara string // "" quando o pedido não era um caminho do próprio site
 }
 
 // IniciarLogin gera o state (contra CSRF no retorno) e o verifier do PKCE (o code só vale
 // para quem tem o verifier, então um code interceptado não serve para nada).
-func (s *Service) IniciarLogin() InicioLogin {
+func (s *Service) IniciarLogin(voltarPara string) InicioLogin {
 	state := aleatorio()
 	verifier := oauth2.GenerateVerifier()
-	return InicioLogin{URL: s.provedor.URLDeLogin(state, verifier), State: state, Verifier: verifier}
+	return InicioLogin{
+		URL:        s.provedor.URLDeLogin(state, verifier),
+		State:      state,
+		Verifier:   verifier,
+		VoltarPara: caminhoSeguro(voltarPara),
+	}
+}
+
+// caminhoSeguro aceita só caminho relativo do site (/diario, /@ana?aba=top4). Qualquer coisa
+// que possa levar a outro site (https://…, //outro.site, /\outro.site) vira "", e o login
+// volta para a página padrão. Sem isso, a API viraria um redirecionador aberto.
+func caminhoSeguro(voltarPara string) string {
+	if len(voltarPara) > 512 || !strings.HasPrefix(voltarPara, "/") ||
+		strings.HasPrefix(voltarPara, "//") || strings.ContainsAny(voltarPara, "\\\r\n\t") {
+		return ""
+	}
+	u, err := url.Parse(voltarPara)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return ""
+	}
+	return voltarPara
+}
+
+// TentativaLogin é o que chega na volta do Google: o code e o state da URL, e o que o
+// cookie do login guardou no início (vazio se o cookie não veio ou não vale).
+type TentativaLogin struct {
+	Code          string
+	StateRecebido string
+	StateEsperado string
+	Verifier      string
+	UserAgent     string
 }
 
 // Entrada é o resultado de um login.
@@ -69,9 +103,17 @@ type Entrada struct {
 	PrimeiroAcessoPendente bool
 }
 
-// Entrar troca o code do Google, acha ou cria a conta e abre uma sessão nova.
-func (s *Service) Entrar(ctx context.Context, code, verifier, userAgent string) (Entrada, error) {
-	g, err := s.provedor.Trocar(ctx, code, verifier)
+// Entrar confere o state, troca o code do Google, acha ou cria a conta e abre uma sessão
+// nova. State diferente do guardado no início indica que a volta não veio do login que este
+// navegador começou (ou que demorou demais): nada é trocado com o Google.
+func (s *Service) Entrar(ctx context.Context, t TentativaLogin) (Entrada, error) {
+	// Comparação em tempo constante, para o tempo de resposta não dar pistas do state.
+	if t.Code == "" || t.StateEsperado == "" ||
+		subtle.ConstantTimeCompare([]byte(t.StateRecebido), []byte(t.StateEsperado)) != 1 {
+		return Entrada{}, ErrLoginExpirado
+	}
+
+	g, err := s.provedor.Trocar(ctx, t.Code, t.Verifier)
 	if err != nil {
 		return Entrada{}, err
 	}
@@ -81,6 +123,8 @@ func (s *Service) Entrar(ctx context.Context, code, verifier, userAgent string) 
 	}
 
 	agora := s.agora().UTC()
+	// O header pode trazer bytes que não são UTF-8 válido, e o Postgres recusaria o texto.
+	userAgent := strings.ToValidUTF8(t.UserAgent, "")
 	if r := []rune(userAgent); len(r) > tamanhoMaxUserAgent {
 		userAgent = string(r[:tamanhoMaxUserAgent])
 	}
@@ -92,8 +136,8 @@ func (s *Service) Entrar(ctx context.Context, code, verifier, userAgent string) 
 		UltimoUsoEm: agora,
 		ExpiraEm:    agora.Add(duracaoSessao),
 	}
-	refresh, t := novoRefresh(sessao.ID, agora)
-	if err := s.repo.CriarSessao(ctx, sessao, t); err != nil {
+	refresh, primeiro := novoRefresh(sessao.ID, agora)
+	if err := s.repo.CriarSessao(ctx, sessao, primeiro); err != nil {
 		return Entrada{}, err
 	}
 	return Entrada{Refresh: refresh, ExpiraEm: sessao.ExpiraEm, PrimeiroAcessoPendente: u.PrimeiroAcessoPendente()}, nil
@@ -132,7 +176,8 @@ func (s *Service) Renovar(ctx context.Context, refresh string) (Renovacao, error
 		return Renovacao{}, err
 	}
 	if !rotacionou {
-		// Outra request usou este refresh entre a busca e a rotação.
+		// Entre a busca e a rotação, outra request usou este refresh ou a sessão foi
+		// revogada. Revogar de novo uma sessão já revogada não muda nada.
 		return Renovacao{}, s.revogarPorReuso(ctx, sessao.ID, agora)
 	}
 

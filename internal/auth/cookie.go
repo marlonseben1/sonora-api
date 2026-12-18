@@ -3,7 +3,6 @@ package auth
 import (
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -59,9 +58,4 @@ func hmacDe(corpo string, chave []byte) []byte {
 	m := hmac.New(sha256.New, chave)
 	m.Write([]byte(corpo))
 	return m.Sum(nil)
-}
-
-// mesmoState compara em tempo constante, para o tempo de resposta não revelar o state.
-func mesmoState(a, b string) bool {
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }

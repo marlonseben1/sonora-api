@@ -54,8 +54,9 @@ const (
 var (
 	// ErrSessaoRevogada cobre refresh desconhecido, de sessão revogada ou expirada, ou já usado.
 	ErrSessaoRevogada = errors.New("sessão revogada ou expirada")
-	// ErrLoginExpirado indica que o Google recusou o code (expirado ou já usado).
-	ErrLoginExpirado = errors.New("code do Google recusado")
+	// ErrLoginExpirado cobre state ausente, diferente ou expirado e code recusado pelo
+	// Google (expirado ou já usado). Nos dois casos, a saída é começar o login de novo.
+	ErrLoginExpirado = errors.New("login expirado ou inválido")
 	// ErrEmailNaoVerificado indica conta Google com e-mail não verificado.
 	ErrEmailNaoVerificado = errors.New("e-mail do Google não verificado")
 )

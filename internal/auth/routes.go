@@ -11,8 +11,9 @@ import (
 func Rotas(v1 *gin.RouterGroup, h *Handler, autenticar, conferirOrigem gin.HandlerFunc) {
 	g := v1.Group("/auth")
 
-	// iniciar e retorno dividem o mesmo limite: 10 por minuto por IP.
-	google := g.Group("/google", httpx.LimitarPorIP(10))
+	// iniciar e retorno dividem o mesmo limite: 10 por minuto por IP. As duas são páginas do
+	// navegador, então o excesso volta para a tela de entrar com o erro, e não como JSON.
+	google := g.Group("/google", httpx.LimitarNavegacaoPorIP(10, h.siteURL+"/entrar"))
 	google.GET("/iniciar", h.iniciar)
 	google.GET("/retorno", h.retorno)
 

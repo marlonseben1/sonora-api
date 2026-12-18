@@ -12,9 +12,9 @@ import (
 
 const chaveAtor = "ator"
 
-// ErroNaoAutenticado é a resposta para request sem access token ou com token inválido ou
+// erroNaoAutenticado é a resposta para request sem access token ou com token inválido ou
 // expirado. Ao receber esse código, o site tenta o refresh e repete a request.
-var ErroNaoAutenticado = Erro{
+var erroNaoAutenticado = Erro{
 	Codigo:   "naoAutenticado",
 	Mensagem: "Faça login para continuar.",
 }
@@ -27,12 +27,12 @@ func Autenticar(tokens *token.Assinador) gin.HandlerFunc {
 
 		bruto, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		if !ok {
-			AbortarComErro(c, http.StatusUnauthorized, ErroNaoAutenticado)
+			AbortarComErro(c, http.StatusUnauthorized, erroNaoAutenticado)
 			return
 		}
 		a, err := tokens.Validar(bruto)
 		if err != nil {
-			AbortarComErro(c, http.StatusUnauthorized, ErroNaoAutenticado)
+			AbortarComErro(c, http.StatusUnauthorized, erroNaoAutenticado)
 			return
 		}
 		c.Set(chaveAtor, a)
