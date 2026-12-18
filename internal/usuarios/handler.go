@@ -1,12 +1,14 @@
 package usuarios
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/marlonseben1/sonora-api/internal/catalogo"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
 	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
@@ -118,6 +120,57 @@ func (h *Handler) alterarConta(c *gin.Context) {
 	c.JSON(http.StatusOK, conta)
 }
 
+// favoritos
+//
+//	@Summary		Meu top 4
+//	@Description	Os álbuns favoritos em ordem: o primeiro da lista é o 1º lugar. Lista com menos de 4 quer dizer que as últimas posições estão vazias.
+//	@Tags			minha-conta
+//	@Security		Bearer
+//	@Produce		json
+//	@Success		200	{object}	Favoritos
+//	@Failure		401	{object}	httpx.RespostaErro	"naoAutenticado"
+//	@Failure		403	{object}	httpx.RespostaErro	"primeiroAcessoPendente ou termosPendentes"
+//	@Router			/minha-conta/favoritos [get]
+func (h *Handler) favoritos(c *gin.Context) {
+	f, err := h.svc.Favoritos(c.Request.Context(), httpx.AtorDe(c))
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, f)
+}
+
+// salvarFavoritos
+//
+//	@Summary		Salva o top 4
+//	@Description	Substitui o top 4 inteiro pelos álbuns enviados, até 4, na ordem do top. Lista vazia limpa o top 4. Os álbuns sem cópia local são copiados do MusicBrainz antes (pode levar alguns segundos). Devolve o top 4 salvo, como o GET.
+//	@Tags			minha-conta
+//	@Security		Bearer
+//	@Accept			json
+//	@Produce		json
+//	@Param			corpo	body		NovosFavoritos	true	"MBIDs dos álbuns, em ordem"
+//	@Success		200		{object}	Favoritos
+//	@Failure		400		{object}	httpx.RespostaErro	"requisicaoInvalida (inclui MBID que não é UUID)"
+//	@Failure		401		{object}	httpx.RespostaErro	"naoAutenticado"
+//	@Failure		403		{object}	httpx.RespostaErro	"primeiroAcessoPendente ou termosPendentes"
+//	@Failure		404		{object}	httpx.RespostaErro	"albumNaoEncontrado"
+//	@Failure		422		{object}	httpx.RespostaErro	"validacao: albuns (obrigatorio, favoritosDemais, favoritoRepetido)"
+//	@Failure		429		{object}	httpx.RespostaErro	"limiteRequisicoes"
+//	@Failure		503		{object}	httpx.RespostaErro	"catalogoIndisponivel"
+//	@Router			/minha-conta/favoritos [put]
+func (h *Handler) salvarFavoritos(c *gin.Context) {
+	var n NovosFavoritos
+	if !httpx.LerJSON(c, &n) {
+		return
+	}
+	f, err := h.svc.SalvarFavoritos(c.Request.Context(), httpx.AtorDe(c), n)
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, f)
+}
+
 type corpoAceites struct {
 	Aceites []Aceite `json:"aceites"`
 } //	@name	CorpoAceites
@@ -149,8 +202,8 @@ func (h *Handler) aceitarTermos(c *gin.Context) {
 
 // ExigirCadastroCompleto barra com 403 quem ainda tem pendência em /minha-conta: primeiro
 // acesso não concluído ou versão nova dos termos não aceita. Vai depois do Autenticar nas
-// rotas logadas, menos nas de /minha-conta (que resolvem essas pendências) e no sair de
-// todos (derrubar as próprias sessões nunca fica bloqueado).
+// rotas logadas, menos nas de /minha-conta que resolvem essas pendências e no sair de todos
+// (derrubar as próprias sessões nunca fica bloqueado).
 func (h *Handler) ExigirCadastroCompleto() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := h.svc.ConferirCadastro(c.Request.Context(), httpx.AtorDe(c)); err != nil {
@@ -189,6 +242,22 @@ func (h *Handler) responderErro(c *gin.Context, err error) {
 	case errors.Is(err, errUsuarioNaoEncontrado):
 		// Token ainda válido de uma conta que já foi apagada.
 		httpx.AbortarComErro(c, http.StatusUnauthorized, httpx.ErroNaoAutenticado)
+	case errors.Is(err, catalogo.ErrAlbumNaoEncontrado):
+		httpx.AbortarComErro(c, http.StatusNotFound, httpx.Erro{
+			Codigo:   "albumNaoEncontrado",
+			Mensagem: "Álbum não encontrado.",
+		})
+	case errors.Is(err, catalogo.ErrCatalogoIndisponivel):
+		h.log.WarnContext(c.Request.Context(), "catálogo indisponível",
+			slog.String("requestId", c.GetString("requestId")), slog.Any("erro", err))
+		httpx.AbortarComErro(c, http.StatusServiceUnavailable, httpx.Erro{
+			Codigo:   "catalogoIndisponivel",
+			Mensagem: "O catálogo de álbuns está fora do ar. Tente de novo em instantes.",
+		})
+	case errors.Is(err, context.Canceled):
+		// O site desistiu da request e ninguém vai ler a resposta. 499 é a convenção do nginx
+		// para "o cliente fechou a conexão".
+		c.AbortWithStatus(499)
 	default:
 		h.log.ErrorContext(c.Request.Context(), "erro interno",
 			slog.String("requestId", c.GetString("requestId")), slog.Any("erro", err))

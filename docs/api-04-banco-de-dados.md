@@ -1,6 +1,6 @@
 # Sonora — Banco de dados (MVP)
 
-> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1), `00002_catalogo.sql` as do catálogo (3.2) e `00003_escutas.sql` a de escutas (3.3); favoritos vêm com o top 4.
+> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1), `00002_catalogo.sql` as do catálogo (3.2), `00003_escutas.sql` a de escutas e `00004_favoritos.sql` a do top 4 (3.3).
 
 ## 1. Convenções
 
@@ -156,7 +156,7 @@ Várias escutas do mesmo álbum pela mesma pessoa são permitidas: **não** exis
 | `album_id` | `uuid` FK → `albuns` ON DELETE RESTRICT | |
 | | | PK `(usuario_id, posicao)`, `UNIQUE (usuario_id, album_id)` |
 
-Salvar o top 4 substitui a lista inteira numa transação (apaga as linhas do usuário e insere as novas), o que evita a dança de trocar posições com `UNIQUE`.
+Salvar o top 4 substitui a lista inteira numa transação (apaga as linhas do usuário e insere as novas), o que evita a dança de trocar posições com `UNIQUE`. A transação começa com `SELECT … FROM usuarios … FOR NO KEY UPDATE` na conta: dois saves ao mesmo tempo rodam um depois do outro, senão o segundo não veria as linhas inseridas pelo primeiro e esbarraria na chave primária.
 
 ## 4. Índices que importam
 

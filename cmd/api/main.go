@@ -123,7 +123,8 @@ func servir() error {
 
 	tokens := token.New([]byte(cfg.JWTSecret))
 	google := auth.NewGoogle(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.APIURL+"/v1/auth/google/retorno")
-	contas := usuarios.NewService(usuarios.NewRepository(conn))
+	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
+	contas := usuarios.NewService(usuarios.NewRepository(conn), catalogoSvc)
 	authSvc := auth.NewService(auth.NewRepository(conn), google, contas, tokens)
 
 	autenticar := httpx.Autenticar(tokens)
@@ -133,7 +134,6 @@ func servir() error {
 	usuariosHandler := usuarios.NewHandler(contas, log)
 	usuarios.Rotas(v1, usuariosHandler, autenticar)
 	exigirCadastro := usuariosHandler.ExigirCadastroCompleto()
-	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
 	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, exigirCadastro)
 	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
 	escutas.Rotas(v1, escutas.NewHandler(escutasSvc, log), autenticar, exigirCadastro)

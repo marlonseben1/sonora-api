@@ -49,7 +49,8 @@ Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
 | GET | `/v1/minha-conta/nome-usuario-disponivel?valor=` | logado | `{ disponivel, motivo? }` (`emUso`, `invalido`, `reservado`) |  PERF-02 |
 | PATCH | `/v1/minha-conta` | logado | Altera `nomeExibicao`, `nomeUsuario`, `bio` (só os campos enviados; `null` conta como não enviado). Devolve a conta, como o `GET`. Nome de usuário só troca 30 dias depois da última escolha, contando o primeiro acesso: antes disso `422` com `trocaNomeUsuarioCedo`, e o site mostra a data liberada a partir do `nomeUsuarioTrocavelEm` do `GET`. Mandar o nome atual não conta como troca. `bio` até 160 caracteres, aceita quebra de linha, espaços das pontas cortados, vazia limpa. Primeiro acesso pendente → `403 primeiroAcessoPendente`; termos pendentes não bloqueiam. 60/min por usuário | PERF-01 |
 | POST | `/v1/minha-conta/aceites` | logado | `{ aceites: [{ documento, versao }] }`. Aceita versões novas dos documentos; só a versão vigente é aceita (`422` com `aceites: obrigatorio` para as outras). `204` | AUTH-05 |
-| PUT | `/v1/minha-conta/favoritos` | logado | `{ albuns: [mbid, …] }` com até 4, em ordem. Substitui o top 4 inteiro. Copia do catálogo os álbuns que faltarem | PERF-03 |
+| GET | `/v1/minha-conta/favoritos` | logado | `{ albuns: [{ mbid, titulo, credito, ano, capaUrl }] }`: o top 4 em ordem, o primeiro é o 1º lugar. Sem buracos: com menos de 4, as últimas posições estão vazias | PERF-03 |
+| PUT | `/v1/minha-conta/favoritos` | logado | `{ albuns: [mbid, …] }` com até 4, em ordem. Substitui o top 4 inteiro; lista vazia limpa. Tirar um álbum do meio faz os de baixo subirem. Copia do catálogo os álbuns que faltarem e devolve o top 4 salvo, como o `GET`. `422` com `albuns`: `obrigatorio` (sem a lista), `favoritosDemais`, `favoritoRepetido` (também quando dois MBIDs caem na mesma cópia do álbum). Álbum que não existe → `404 albumNaoEncontrado`; MusicBrainz fora → `503 catalogoIndisponivel`, e o top 4 de antes fica | PERF-03 |
 | GET | `/v1/minha-conta/escutas?cursor=&limite=` | logado | Meu diário (mais recente primeiro) | ESC-04 |
 | GET | `/v1/minha-conta/exportacao` | logado | Baixa um JSON com conta, aceites, escutas e top 4 | AUTH-07 |
 | DELETE | `/v1/minha-conta` | logado | `{ confirmacao: "<nomeUsuario>" }`. Agenda a exclusão em 7 dias e revoga as sessões | AUTH-06 |
@@ -180,4 +181,4 @@ Regras das escutas:
 
 ## 12. Resumo
 
-**~24** rotas no MVP: 2 de sistema, 5 de login e sessão, 9 de minha conta, 3 de catálogo, 3 de escutas e 2 de perfis.
+**~25** rotas no MVP: 2 de sistema, 5 de login e sessão, 10 de minha conta, 3 de catálogo, 3 de escutas e 2 de perfis.

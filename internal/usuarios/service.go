@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/marlonseben1/sonora-api/internal/catalogo"
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
 	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
@@ -33,17 +34,25 @@ type repositorio interface {
 	ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.UUID, nomeUsuario, nomeExibicao string, aceites []AceiteTermo, agora time.Time) error
 	RegistrarAceites(ctx context.Context, aceites []AceiteTermo) error
 	AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error
+	Favoritos(ctx context.Context, usuarioID uuid.UUID) ([]AlbumDoTop, error)
+	SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUID, albumIDs []uuid.UUID) error
+}
+
+type copiasDeAlbum interface {
+	Garantir(ctx context.Context, mbid string) (catalogo.AlbumCopiado, error)
 }
 
 // Service tem as regras da conta.
 type Service struct {
-	repo  repositorio
-	agora func() time.Time
+	repo   repositorio
+	albuns copiasDeAlbum
+	agora  func() time.Time
 }
 
-// NewService cria o Service.
-func NewService(repo repositorio) *Service {
-	return &Service{repo: repo, agora: time.Now}
+// NewService cria o Service. albuns copia do MusicBrainz os álbuns do top 4 que ainda não têm
+// cópia local.
+func NewService(repo repositorio, albuns copiasDeAlbum) *Service {
+	return &Service{repo: repo, albuns: albuns, agora: time.Now}
 }
 
 // EntrarComGoogle acha a conta da pessoa ou cria uma nova. Entrar numa conta com exclusão
@@ -265,6 +274,62 @@ func (s *Service) AlterarConta(ctx context.Context, a ator.Ator, alt AlteracaoCo
 		}
 	}
 	return s.MinhaConta(ctx, a)
+}
+
+// Favoritos devolve o top 4 de quem chamou, em ordem.
+func (s *Service) Favoritos(ctx context.Context, a ator.Ator) (Favoritos, error) {
+	albuns, err := s.repo.Favoritos(ctx, a.UsuarioID)
+	if err != nil {
+		return Favoritos{}, err
+	}
+	f := Favoritos{Albuns: make([]AlbumFavorito, 0, len(albuns))}
+	for _, al := range albuns {
+		f.Albuns = append(f.Albuns, albumFavorito(al.MBID, al.Titulo, al.Credito, al.Ano))
+	}
+	return f, nil
+}
+
+// SalvarFavoritos troca o top 4 inteiro de quem chamou pela lista enviada, na ordem dela.
+// Lista vazia limpa o top 4. Os álbuns sem cópia local são copiados do MusicBrainz antes.
+func (s *Service) SalvarFavoritos(ctx context.Context, a ator.Ator, n NovosFavoritos) (Favoritos, error) {
+	switch {
+	case n.Albuns == nil:
+		return Favoritos{}, validacao.Erros{"albuns": "obrigatorio"}
+	case len(n.Albuns) > maxFavoritos:
+		return Favoritos{}, validacao.Erros{"albuns": "favoritosDemais"}
+	}
+	for i, mbid := range n.Albuns {
+		if mbid == uuid.Nil {
+			return Favoritos{}, validacao.Erros{"albuns": "obrigatorio"}
+		}
+		if slices.Contains(n.Albuns[:i], mbid) {
+			return Favoritos{}, validacao.Erros{"albuns": "favoritoRepetido"}
+		}
+	}
+
+	ids := make([]uuid.UUID, 0, len(n.Albuns))
+	f := Favoritos{Albuns: make([]AlbumFavorito, 0, len(n.Albuns))}
+	for _, mbid := range n.Albuns {
+		al, err := s.albuns.Garantir(ctx, mbid.String())
+		if err != nil {
+			return Favoritos{}, err
+		}
+		// Dois MBIDs diferentes podem cair na mesma cópia quando o MusicBrainz mesclou os
+		// álbuns: o MBID antigo passa a responder com o álbum novo.
+		if slices.Contains(ids, al.ID) {
+			return Favoritos{}, validacao.Erros{"albuns": "favoritoRepetido"}
+		}
+		ids = append(ids, al.ID)
+		f.Albuns = append(f.Albuns, albumFavorito(al.MBID, al.Titulo, al.Credito, al.Ano))
+	}
+	if err := s.repo.SubstituirFavoritos(ctx, a.UsuarioID, ids); err != nil {
+		return Favoritos{}, err
+	}
+	return f, nil
+}
+
+func albumFavorito(mbid uuid.UUID, titulo, credito string, ano *int) AlbumFavorito {
+	return AlbumFavorito{MBID: mbid, Titulo: titulo, Credito: credito, Ano: ano, CapaURL: catalogo.CapaURL(mbid)}
 }
 
 // validarNomeUsuario confere o formato e a lista de reservados (não se está em uso).

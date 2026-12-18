@@ -164,6 +164,57 @@ func (r *Repository) AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mu
 	return errTrocaNomeUsuarioCedo
 }
 
+// Favoritos lista os álbuns do top 4 da pessoa, em ordem.
+func (r *Repository) Favoritos(ctx context.Context, usuarioID uuid.UUID) ([]AlbumDoTop, error) {
+	var albuns []AlbumDoTop
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT a.mbid, a.titulo, a.credito, a.ano
+		FROM favoritos f
+		JOIN albuns a ON a.id = f.album_id
+		WHERE f.usuario_id = ?
+		ORDER BY f.posicao`, usuarioID).Scan(&albuns).Error
+	if err != nil {
+		return nil, fmt.Errorf("listar favoritos: %w", err)
+	}
+	return albuns, nil
+}
+
+// SubstituirFavoritos apaga o top 4 da pessoa e grava a lista nova, na ordem dela, numa
+// transação. Devolve errUsuarioNaoEncontrado se a conta não existe mais.
+func (r *Repository) SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUID, albumIDs []uuid.UUID) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Trava a conta para dois saves ao mesmo tempo rodarem um depois do outro. Sem isso,
+		// o segundo não enxerga as linhas que o primeiro inseriu, não as apaga e esbarra na
+		// chave primária ao inserir as dele. NO KEY: não segura quem só grava uma linha que
+		// aponta para a conta (uma escuta, uma sessão).
+		var n int64
+		if err := tx.Raw(`SELECT count(*) FROM (SELECT 1 FROM usuarios WHERE id = ? FOR NO KEY UPDATE) t`, usuarioID).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return errUsuarioNaoEncontrado
+		}
+		if err := tx.Where("usuario_id = ?", usuarioID).Delete(&favorito{}).Error; err != nil {
+			return err
+		}
+		if len(albumIDs) == 0 {
+			return nil
+		}
+		linhas := make([]favorito, 0, len(albumIDs))
+		for i, id := range albumIDs {
+			linhas = append(linhas, favorito{UsuarioID: usuarioID, Posicao: i + 1, AlbumID: id})
+		}
+		return tx.Create(&linhas).Error
+	})
+	if errors.Is(err, errUsuarioNaoEncontrado) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("substituir favoritos: %w", err)
+	}
+	return nil
+}
+
 // RegistrarAceites grava os aceites. Aceitar de novo uma versão já aceita não muda nada.
 // Devolve errUsuarioNaoEncontrado se a conta não existe mais.
 func (r *Repository) RegistrarAceites(ctx context.Context, aceites []AceiteTermo) error {

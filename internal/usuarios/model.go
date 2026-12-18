@@ -120,6 +120,47 @@ type mudancaConta struct {
 	bio          *string
 }
 
+// maxFavoritos é o tamanho do top 4.
+const maxFavoritos = 4
+
+// NovosFavoritos é o corpo do PUT do top 4: os MBIDs dos álbuns (até 4), na ordem do top.
+type NovosFavoritos struct {
+	Albuns []uuid.UUID `json:"albuns" swaggertype:"array,string" format:"uuid"`
+} //	@name	NovosFavoritos
+
+// Favoritos é o top 4 em ordem: o primeiro da lista é o 1º lugar. Não tem buracos, então
+// lista com menos de 4 quer dizer que as últimas posições estão vazias.
+type Favoritos struct {
+	Albuns []AlbumFavorito `json:"albuns"`
+} //	@name	Favoritos
+
+// AlbumFavorito é o resumo de um álbum do top 4.
+type AlbumFavorito struct {
+	MBID    uuid.UUID `json:"mbid"`
+	Titulo  string    `json:"titulo"`
+	Credito string    `json:"credito"`
+	Ano     *int      `json:"ano" extensions:"x-nullable"`
+	CapaURL *string   `json:"capaUrl" extensions:"x-nullable"`
+} //	@name	AlbumFavorito
+
+// favorito é a tabela favoritos.
+type favorito struct {
+	UsuarioID uuid.UUID `gorm:"column:usuario_id"`
+	Posicao   int       `gorm:"column:posicao"`
+	AlbumID   uuid.UUID `gorm:"column:album_id"`
+}
+
+// TableName diz ao GORM o nome da tabela.
+func (favorito) TableName() string { return "favoritos" }
+
+// AlbumDoTop é um álbum do top 4 como o repositório lê do banco, já na ordem das posições.
+type AlbumDoTop struct {
+	MBID    uuid.UUID `gorm:"column:mbid"`
+	Titulo  string    `gorm:"column:titulo"`
+	Credito string    `gorm:"column:credito"`
+	Ano     *int      `gorm:"column:ano"`
+}
+
 // Disponibilidade diz se um nome de usuário pode ser escolhido e, se não, por quê.
 type Disponibilidade struct {
 	Disponivel bool `json:"disponivel"`
