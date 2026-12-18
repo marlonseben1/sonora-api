@@ -39,7 +39,7 @@ Prioridade em caso de conflito: 1) correção, 2) segurança, 3) simplicidade, 4
 
 ```
 cmd/api/main.go            sobe o servidor; subcomando "migrate"
-internal/platform/         infraestrutura sem regra de negócio (config, database, httpx, token, ator, musicbrainz)
+internal/platform/         infraestrutura sem regra de negócio (config, database, httpx, token, ator, validacao, musicbrainz)
 internal/<dominio>/        routes.go, handler.go, service.go, repository.go, model.go
 db/migrations/             goose, embutidas no binário
 ```
@@ -60,7 +60,7 @@ importa um domínio. O tipo `Ator` (quem está chamando) mora em `platform/ator`
 - **Autorização sempre no service**, nunca só no handler. Recurso de outra pessoa responde como se
   não existisse (`404 escutaNaoEncontrada`).
 - **Corpo JSON sempre por `httpx.LerJSON`**: limite de 64 KB, campo desconhecido e JSON malformado → `400 requisicaoInvalida`. Nada de `ShouldBindJSON` nem tags `binding`.
-- **Validação no service**: ele devolve o código de cada campo (`obrigatorio`, `muitoLongo`, `reservado`…) num erro de validação, e o handler responde `422 validacao` com todos os `campos` de uma vez. As tags do Gin não geram os códigos do contrato.
+- **Validação no service**: ele devolve o código de cada campo (`obrigatorio`, `muitoLongo`, `reservado`…) num `validacao.Erros` (mapa campo → código, em `platform/validacao`), e o handler responde `422 validacao` com `httpx.ErroValidacao(campos)` com todos os `campos` de uma vez. As tags do Gin não geram os códigos do contrato.
 - Erros no envelope `{ "erro": { "codigo", "mensagem", "campos" } }`. `codigo`
   estável em camelCase; nunca devolver a mensagem crua do Go, do GORM ou do Postgres.
 - Toda consulta recebe `ctx` da requisição.

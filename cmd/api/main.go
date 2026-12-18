@@ -31,12 +31,17 @@ import (
 
 	"github.com/marlonseben1/sonora-api/db"
 	"github.com/marlonseben1/sonora-api/internal/auth"
+	"github.com/marlonseben1/sonora-api/internal/catalogo"
 	"github.com/marlonseben1/sonora-api/internal/platform/config"
 	"github.com/marlonseben1/sonora-api/internal/platform/database"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
+	"github.com/marlonseben1/sonora-api/internal/platform/musicbrainz"
 	"github.com/marlonseben1/sonora-api/internal/platform/token"
 	"github.com/marlonseben1/sonora-api/internal/usuarios"
 )
+
+// versaoAPI vai no User-Agent das chamadas ao MusicBrainz; acompanha o @version acima.
+const versaoAPI = "0.1.0"
 
 const uso = `uso:
   api                        sobe o servidor
@@ -124,7 +129,10 @@ func servir() error {
 	v1 := r.Group("/v1")
 	auth.Rotas(v1, auth.NewHandler(authSvc, log, cfg.APIURL, cfg.SiteURL, []byte(cfg.CookieSecret)),
 		autenticar, httpx.ConferirOrigem(cfg.SiteURL))
-	usuarios.Rotas(v1, usuarios.NewHandler(contas, log), autenticar)
+	usuariosHandler := usuarios.NewHandler(contas, log)
+	usuarios.Rotas(v1, usuariosHandler, autenticar)
+	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
+	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, usuariosHandler.ExigirCadastroCompleto())
 
 	// Contrato e UI só em dev: o site lê o openapi.json direto do repo.
 	if cfg.Env == config.EnvDev {

@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
+	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
 
 // Handler traduz HTTP para o Service.
@@ -131,14 +132,10 @@ func (h *Handler) ExigirCadastroCompleto() gin.HandlerFunc {
 }
 
 func (h *Handler) responderErro(c *gin.Context, err error) {
-	var campos errValidacao
+	var campos validacao.Erros
 	switch {
 	case errors.As(err, &campos):
-		httpx.AbortarComErro(c, http.StatusUnprocessableEntity, httpx.Erro{
-			Codigo:   "validacao",
-			Mensagem: "Confira os campos destacados.",
-			Campos:   campos,
-		})
+		httpx.AbortarComErro(c, http.StatusUnprocessableEntity, httpx.ErroValidacao(campos))
 	case errors.Is(err, errNomeUsuarioEmUso):
 		httpx.AbortarComErro(c, http.StatusConflict, httpx.Erro{
 			Codigo:   "nomeUsuarioEmUso",

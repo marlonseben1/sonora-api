@@ -32,6 +32,10 @@ type Config struct {
 
 	JWTSecret    string // assina o access token
 	CookieSecret string // assina o cookie curto do login com Google
+
+	// MusicBrainzContato vai no User-Agent das chamadas ao MusicBrainz (e-mail ou URL), para
+	// eles saberem a quem avisar se a Sonora sair das regras de uso.
+	MusicBrainzContato string
 }
 
 // Load lê a config do servidor. Fora de produção, carrega antes o arquivo .env, se existir.
@@ -75,6 +79,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.CookieSecret, err = exigirSegredo("COOKIE_SECRET"); err != nil {
+		return Config{}, err
+	}
+	if cfg.MusicBrainzContato, err = exigirEnv("MUSICBRAINZ_CONTATO"); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

@@ -36,7 +36,7 @@
 
 | Necessidade | Pacote | Observação |
 |---|---|---|
-| HTTP | `github.com/gin-gonic/gin` | Roteador e middlewares. O corpo JSON é lido por `httpx.LerJSON` (64 KB, sem campo desconhecido) e validado no service, que devolve o código de cada campo; sem `ShouldBindJSON` nem tags `binding` |
+| HTTP | `github.com/gin-gonic/gin` | Roteador e middlewares. O corpo JSON é lido por `httpx.LerJSON` (64 KB, sem campo desconhecido) e validado no service, que devolve o código de cada campo em `validacao.Erros`; sem `ShouldBindJSON` nem tags `binding` |
 | Banco | `gorm.io/gorm` + `gorm.io/driver/postgres` (usa `pgx` por baixo) | Consultas. **Sem `AutoMigrate`** |
 | Migrações | `github.com/pressly/goose/v3` | Arquivos `.sql` em `db/migrations/`, embutidos no binário|
 | Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável. Lista na §2.7 |
@@ -67,6 +67,7 @@ sonora-api/
 │   │   │                         #   limite de corpo, headers de segurança), envelope de erro
 │   │   ├── token/                # assinar e validar o access token
 │   │   ├── ator/                 # quem está chamando (UsuarioID, SessaoID), usado pelos services
+│   │   ├── validacao/            # erros de validação por campo (campo → código), devolvidos pelos services
 │   │   └── musicbrainz/          # cliente HTTP: fila de 1 req/s, User-Agent, busca, release group
 │   ├── auth/                     # login Google, sessões, refresh, cookie, logout
 │   ├── usuarios/                 # minha conta, nome de usuário, termos, top 4, exclusão, exportação
@@ -147,7 +148,8 @@ Busca:    Site ─▶ GET /v1/albuns/busca?q= ─▶ cache 24 h? ─não─▶ f
                                             └─sim─▶ devolve           (nada é gravado no banco na busca)
 
 Detalhe:  Site ─▶ GET /v1/albuns/{mbid} ─▶ existe no banco e tem < 30 dias? ─sim─▶ devolve
-                                          └─não─▶ busca release group + faixas no MusicBrainz, grava, devolve
+                                          └─não─▶ release group ─▶ edições oficiais ─▶ faixas da mais antiga
+                                                  (até 3 chamadas na fila, ~3 s) ─▶ grava, devolve
 
 Capa:     ao copiar o álbum ─▶ fila de capas (uma por vez, em segundo plano) ─▶ Cover Art Archive front-250 e front-500
                                 ─▶ volume /dados/capas/{mbid}/ ─▶ servida em GET /v1/albuns/{mbid}/capa/{250|500} (logado)
@@ -156,8 +158,11 @@ Capa:     ao copiar o álbum ─▶ fila de capas (uma por vez, em segundo plano
 ```
 
 - **`User-Agent`** obrigatório pelo MusicBrainz: `Sonora/<versão> ( <contato> )`. Sem ele, a API deles bloqueia.
-- **Fila global**: um único `time.Ticker` de 1 s na frente de todas as chamadas, para nunca passar do limite, com timeout de 5 s por chamada.
-- **MusicBrainz fora**: a busca devolve `503 catalogoIndisponivel`; detalhe de álbum já copiado continua funcionando com a cópia, mesmo velha.
+- **Fila global**: um único `rate.Limiter` (`golang.org/x/time/rate`) de 1 por segundo na frente de todas as chamadas, para nunca passar do limite. Uma chamada espera a vez no máximo 10 s e tem timeout de 5 s depois que sai da fila. O limite do MusicBrainz é global (todos os clientes deles juntos) e, quando enche, ele responde `503` mesmo para quem respeita 1 req/s; por isso, `5xx` e falha de rede são tentados até mais 2 vezes, cada vez esperando a vez na fila. Fila estourada, tempo esgotado, tentativas esgotadas ou qualquer resposta que não seja 200 ou 404 contam como MusicBrainz indisponível (e ficam no log como aviso).
+- **Faixas**: vêm da edição oficial mais antiga do release group (edição sem data vai para o fim). Sem edição oficial, o álbum fica sem faixas.
+- **Só álbum e EP**: a busca filtra por tipo primário; um release group de outro tipo responde `404 albumNaoEncontrado` no detalhe (se já houver cópia, ela continua valendo).
+- **MusicBrainz fora**: a busca devolve `503 catalogoIndisponivel`; detalhe de álbum já copiado continua funcionando com a cópia, mesmo velha. O mesmo vale se o MusicBrainz passar a dizer que o MBID não existe.
+- **Cache da busca**: em memória, por texto (sem diferenciar maiúsculas) e página, por 24 h, com no máximo 1000 buscas guardadas.
 - **Registrar escuta** de um álbum ainda não copiado copia antes de gravar (mesmo caminho do detalhe).
 - **Capas**: guardadas no volume da API, fora do banco. Com o Cover Art Archive fora, só a busca fica sem capa; o resto usa as guardadas. A rota da capa exige login, e o site baixa a imagem com o token (`blob`).
 
@@ -210,6 +215,7 @@ ENTRYPOINT ["/api"]
 | `SITE_URL` | sim, no servidor | Origem do site, sem barra no final (`http://localhost:5173`). Destino dos redirects do login e a única origem liberada no CORS e na checagem de `Origin` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | sim, no servidor | Cliente OAuth "Aplicativo da Web" do Google Cloud, com `API_URL/v1/auth/google/retorno` entre os URIs de redirecionamento autorizados |
 | `JWT_SECRET` | sim, no servidor | Assina o access token. Mínimo de 32 caracteres (`openssl rand -base64 32`) |
+| `MUSICBRAINZ_CONTATO` | sim, no servidor | Contato (e-mail ou URL) que vai no `User-Agent` das chamadas ao MusicBrainz, exigido pelas regras de uso deles |
 | `COOKIE_SECRET` | sim, no servidor | Assina o cookie do login. Separada da `JWT_SECRET` para uma não servir para forjar o outro. Mínimo de 32 caracteres |
 
 `.env.example` tem os valores de dev, incluindo as senhas do Postgres de `deploy/compose.yaml`.

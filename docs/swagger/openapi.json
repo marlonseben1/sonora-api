@@ -16,6 +16,104 @@
         },
         "type": "object"
       },
+      "Album": {
+        "properties": {
+          "ano": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "artistas": {
+            "items": {
+              "$ref": "#/components/schemas/ArtistaCreditado"
+            },
+            "type": "array"
+          },
+          "capaUrl": {
+            "nullable": true,
+            "type": "string"
+          },
+          "credito": {
+            "type": "string"
+          },
+          "dataLancamento": {
+            "nullable": true,
+            "type": "string"
+          },
+          "faixas": {
+            "items": {
+              "$ref": "#/components/schemas/Faixa"
+            },
+            "type": "array"
+          },
+          "mbid": {
+            "type": "string"
+          },
+          "tipoPrimario": {
+            "enum": [
+              "Album",
+              "EP"
+            ],
+            "type": "string"
+          },
+          "tiposSecundarios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "titulo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AlbumResumo": {
+        "properties": {
+          "ano": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "capaUrl": {
+            "nullable": true,
+            "type": "string"
+          },
+          "credito": {
+            "type": "string"
+          },
+          "mbid": {
+            "type": "string"
+          },
+          "tipoPrimario": {
+            "enum": [
+              "Album",
+              "EP"
+            ],
+            "type": "string"
+          },
+          "tiposSecundarios": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "titulo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ArtistaCreditado": {
+        "properties": {
+          "mbid": {
+            "type": "string"
+          },
+          "nome": {
+            "description": "como aparece neste álbum",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Conta": {
         "properties": {
           "bio": {
@@ -100,6 +198,41 @@
         },
         "type": "object"
       },
+      "Faixa": {
+        "properties": {
+          "disco": {
+            "type": "integer"
+          },
+          "duracaoMs": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "posicao": {
+            "type": "integer"
+          },
+          "titulo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PaginaBusca": {
+        "properties": {
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumResumo"
+            },
+            "type": "array"
+          },
+          "pagina": {
+            "type": "integer"
+          },
+          "temMais": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "PrimeiroAcesso": {
         "properties": {
           "aceites": {
@@ -158,6 +291,192 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/albuns/busca": {
+      "get": {
+        "description": "Procura álbuns e EPs no MusicBrainz pelo título ou pelo artista (todas as palavras precisam aparecer). 20 por página, até a página 50. Resultados ficam 24 h em cache. Nada é gravado no banco.",
+        "parameters": [
+          {
+            "description": "Texto da busca (até 100 caracteres)",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Página, começando em 1",
+            "in": "query",
+            "name": "pagina",
+            "schema": {
+              "default": 1,
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaBusca"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: q (obrigatorio, muitoLongo), pagina (foraDoIntervalo)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "catalogoIndisponivel"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Busca álbuns",
+        "tags": [
+          "albuns"
+        ]
+      }
+    },
+    "/albuns/{mbid}": {
+      "get": {
+        "description": "Álbum com artistas e faixas (da edição oficial mais antiga). Na primeira vez, copia do MusicBrainz (pode levar alguns segundos); a cópia é sincronizada de novo quando passa de 30 dias. Se o MusicBrainz estiver fora e já houver cópia, devolve a cópia. Se o álbum foi mesclado em outro no MusicBrainz, a resposta vem com o mbid novo.",
+        "parameters": [
+          {
+            "description": "MBID do release group",
+            "in": "path",
+            "name": "mbid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "albumNaoEncontrado"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "catalogoIndisponivel"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Detalhe do álbum",
+        "tags": [
+          "albuns"
+        ]
+      }
+    },
     "/auth/google/iniciar": {
       "get": {
         "description": "Guarda state e PKCE num cookie curto assinado e redireciona para o Google. Navegação do navegador, não fetch. Acima do limite de tentativas, redireciona para SITE_URL/entrar?erro=limiteRequisicoes.",

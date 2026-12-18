@@ -3,7 +3,6 @@ package usuarios
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -120,9 +119,3 @@ var (
 	errPrimeiroAcessoPendente    = errors.New("primeiro acesso pendente")
 	errTermosPendentes           = errors.New("termos pendentes")
 )
-
-// errValidacao junta os problemas de cada campo do formulário (campo → código), para o site
-// marcar todos de uma vez.
-type errValidacao map[string]string
-
-func (e errValidacao) Error() string { return fmt.Sprintf("validação: %v", map[string]string(e)) }
