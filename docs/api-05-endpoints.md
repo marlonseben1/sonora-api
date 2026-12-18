@@ -23,12 +23,21 @@
 | Método | Rota | Quem | O que faz | RF |
 |---|---|---|---|---|
 | GET | `/v1/auth/google/iniciar?voltarPara=` | público | Gera `state` + PKCE, guarda em cookie curto assinado e redireciona (302) para o Google. `voltarPara` só aceita caminho relativo do site | AUTH-01 |
-| GET | `/v1/auth/google/retorno?code=&state=` | público | Confere `state`, troca o `code`, valida o ID token, acha ou cria usuário + identidade, cria sessão, grava o cookie `sonora_rt` e redireciona para o site (`/entrar/concluido` ou `/primeiro-acesso`). Conta em exclusão: cancela a exclusão | AUTH-01, AUTH-02 |
+| GET | `/v1/auth/google/retorno?code=&state=` | público | Confere `state`, troca o `code`, valida o ID token, acha ou cria usuário + identidade, cria sessão, grava o cookie `sonora_rt` e redireciona para o site (`/entrar/concluido` ou `/primeiro-acesso`, com `?voltarPara=` se veio no início). Conta em exclusão: cancela a exclusão. Falha: redireciona para `/entrar?erro=` (tabela abaixo) | AUTH-01, AUTH-02 |
 | POST | `/v1/auth/refresh` | cookie | Rotaciona o refresh (cookie novo) e devolve `{ accessToken, expiraEm }`. Refresh já usado → revoga a sessão e `401 sessaoRevogada` | AUTH-03 |
 | POST | `/v1/auth/sair` | cookie | Revoga a sessão atual e apaga o cookie | AUTH-04 |
 | POST | `/v1/auth/sair-de-todos` | logado | Revoga todas as sessões do usuário | AUTH-04 |
 
 O access token de uma sessão revogada continua válido até expirar (no máximo 15 min). É o custo de não consultar o banco em toda requisição; aceitável no MVP.
+
+Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
+
+| Situação | Redireciona para |
+|---|---|
+| Pessoa cancelou no Google | `/entrar` (sem mensagem) |
+| `state` ausente, errado ou expirado (mais de 10 min na tela do Google), ou `code` recusado | `/entrar?erro=loginExpirado` |
+| Conta Google com e-mail não verificado | `/entrar?erro=emailNaoVerificado` |
+| Google fora ou qualquer outra falha | `/entrar?erro=erroInterno` |
 
 ## 4. Minha conta (`/v1/minha-conta`)
 

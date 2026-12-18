@@ -3,7 +3,7 @@
 API da **Sonora**, um diário de álbuns: entre com Google, registre o que você escutou com nota e
 comentário, monte seu top 4 e acompanhe tudo num diário.
 
-> Em desenvolvimento: o esqueleto da API está pronto, as funcionalidades vêm a seguir. Para rodar,
+> Em desenvolvimento: o esqueleto da API e o login com Google estão prontos; o resto das funcionalidades vem a seguir. Para rodar,
 > veja a seção Comandos do [CLAUDE.md](CLAUDE.md).
 
 ## Documentação

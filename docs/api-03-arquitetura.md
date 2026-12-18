@@ -40,8 +40,9 @@
 | Banco | `gorm.io/gorm` + `gorm.io/driver/postgres` (usa `pgx` por baixo) | Consultas. **Sem `AutoMigrate`** |
 | Migrações | `github.com/pressly/goose/v3` | Arquivos `.sql` em `db/migrations/`, embutidos no binário|
 | Config | variáveis de ambiente → struct tipada; `godotenv` só em dev | Falha no boot se faltar alguma variável. Lista na §2.7 |
-| Tokens | `github.com/golang-jwt/jwt/v5` | Access token (JWT)|
-| Google | `golang.org/x/oauth2` + validação do ID token ||
+| Tokens | `github.com/golang-jwt/jwt/v5` | Access token (JWT HS256, chave em `JWT_SECRET`) |
+| Rate limit | `golang.org/x/time/rate` | Um limitador por IP, em memória |
+| Google | `golang.org/x/oauth2` + `github.com/coreos/go-oidc/v3` | O `go-oidc` valida o ID token (assinatura, `iss`, `aud`, `exp`) e guarda em cache as chaves públicas do Google |
 | IDs | `github.com/google/uuid` (UUIDv7) ||
 | Logs | `log/slog` (biblioteca padrão) | JSON em produção |
 | Testes | `testing` (biblioteca padrão), só services com repositórios falsos | |
@@ -72,7 +73,7 @@ sonora-api/
 │   ├── catalogo/                 # álbuns e artistas: busca, detalhe, cópia local, re-sincronização
 │   ├── escutas/                  # registrar, editar, excluir, diário, nota atual, estatísticas
 │   └── perfis/                   # leitura (só logado): /perfis/{nomeUsuario} e o diário da pessoa
-├── db/migrations/                # goose: 00001_schema_inicial.sql, ...
+├── db/migrations/                # goose: 00001_contas.sql, ... (cada feature traz as tabelas dela)
 ├── deploy/
 │   ├── compose.yaml              # Postgres de dev (e depois o de produção)
 │   └── postgres-init/            # cria sonora_owner, sonora_app e o banco no primeiro boot
@@ -132,6 +133,9 @@ Proposta (redirect, sem script do Google no site):
 - **Access token**: JWT de 15 min, só na memória da aba. Vai em `Authorization: Bearer` nas outras rotas.
 - **Refresh token**: opaco, 30 dias, rotativo, guardado como hash. Cookie `sonora_rt` com `HttpOnly; Secure; SameSite=Strict; Path=/v1/auth`.
 - **Reuso detectado** (refresh antigo usado de novo) → revoga a sessão inteira.
+- **Cookie do login** (`sonora_login`, passo 2): `state`, `code_verifier` e `voltarPara`, assinado com HMAC (`COOKIE_SECRET`), 10 min, `Path=/v1/auth/google`, apagado no retorno. É `SameSite=Lax`, e não `Strict`, porque a volta do Google é uma navegação vinda de outro site e um cookie `Strict` não iria junto.
+- **Falha no login** (passo 4): o retorno é uma navegação do navegador, então nunca responde JSON. Pessoa cancelou no Google → `SITE_URL/entrar`. Outras falhas → `SITE_URL/entrar?erro=<codigo>` (códigos em `api-05-endpoints.md`, seção 3).
+- **`Secure`** nos cookies só quando `API_URL` é `https://`: em dev, com a API em `http://localhost`, alguns navegadores descartam cookie `Secure`.
 - **Várias abas**: a Web Locks API (`navigator.locks`) faz um refresh por vez; quem espera já encontra o cookie novo.
 - **Requisito de domínio**: site e API no mesmo domínio registrável (ex.: `sonora.app` e `api.sonora.app`) para o cookie ser "same-site".
 - **PWA no iPhone**: a PWA instalada tem cookies separados do Safari, então a pessoa entra uma vez dentro do app. O fluxo por redirect funciona em modo standalone; popup não. Testar logo no primeiro protótipo de login.
@@ -202,6 +206,11 @@ ENTRYPOINT ["/api"]
 | `PORT` | não (8080) | Porta HTTP |
 | `DATABASE_URL` | sim, no servidor | Conexão como `sonora_app` (sem DDL) |
 | `MIGRATIONS_DATABASE_URL` | sim, no `api migrate` | Conexão como `sonora_owner`. O servidor nunca lê essa variável, então o container da API em produção não precisa da senha de quem tem DDL |
+| `API_URL` | sim, no servidor | Origem da API, sem barra no final (`http://localhost:8080`). Monta a URL de retorno do Google (`API_URL/v1/auth/google/retorno`) e decide o `Secure` dos cookies |
+| `SITE_URL` | sim, no servidor | Origem do site, sem barra no final (`http://localhost:5173`). Destino dos redirects do login e a única origem liberada no CORS e na checagem de `Origin` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | sim, no servidor | Cliente OAuth "Aplicativo da Web" do Google Cloud, com `API_URL/v1/auth/google/retorno` entre os URIs de redirecionamento autorizados |
+| `JWT_SECRET` | sim, no servidor | Assina o access token. Mínimo de 32 caracteres (`openssl rand -base64 32`) |
+| `COOKIE_SECRET` | sim, no servidor | Assina o cookie do login. Separada da `JWT_SECRET` para uma não servir para forjar o outro. Mínimo de 32 caracteres |
 
 `.env.example` tem os valores de dev, incluindo as senhas do Postgres de `deploy/compose.yaml`.
 

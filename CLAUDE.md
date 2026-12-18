@@ -9,7 +9,7 @@ registra os álbuns que escutou com nota de meia em meia estrela e comentário, 
 tudo num diário. Perfis são vistos só por quem está logado. O site React (PWA) fica no repositório
 separado `sonora-web`; um app Flutter vem depois.
 
-Estado: **scaffold pronto** (servidor, config, banco, migrações, Swagger, Docker), sem regra de negócio ainda. O planejamento está em `docs/`.
+Estado: scaffold pronto e **login com Google + sessão** implementados (`internal/auth`, `internal/usuarios`); primeiro acesso e o resto do produto ainda não. O planejamento está em `docs/`.
 
 ## Documentação (leia antes de mexer)
 
@@ -57,7 +57,7 @@ Imports entre domínios só nesta direção: `auth → usuarios → escutas → 
 
 ## Comandos
 
-Primeira vez: `cp .env.example .env` e preencha (em dev, `APP_ENV=dev` e URLs `postgres://<usuário>:<senha>@localhost:5432/sonora?sslmode=disable`), depois `make db` e `make migrate`.
+Primeira vez: `cp .env.example .env` e preencha (em dev, `APP_ENV=dev` e URLs `postgres://<usuário>:<senha>@localhost:5432/sonora?sslmode=disable`), depois `make db` e `make migrate`. Para entrar com Google em dev, crie um cliente OAuth "Aplicativo da Web" no Google Cloud com `http://localhost:8080/v1/auth/google/retorno` como URI de redirecionamento.
 
 | Comando        | O que faz                                                                     |
 | -------------- | ----------------------------------------------------------------------------- |

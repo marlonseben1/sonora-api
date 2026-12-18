@@ -1,6 +1,6 @@
 # Sonora — Banco de dados (MVP)
 
-> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. O SQL de verdade nasce em `db/migrations/00001_schema_inicial.sql` quando este modelo for aprovado.
+> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1); catálogo, escutas e favoritos vêm com as features deles.
 
 ## 1. Convenções
 
