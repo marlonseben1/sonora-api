@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
+	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
 
 // tamanhoMaxNomeExibicao é o limite do nome de exibição, em caracteres (não bytes).
@@ -179,7 +180,7 @@ func (s *Service) NomeUsuarioDisponivel(ctx context.Context, a ator.Ator, valor 
 func (s *Service) ConcluirPrimeiroAcesso(ctx context.Context, a ator.Ator, p PrimeiroAcesso) (Conta, error) {
 	p.NomeExibicao = strings.TrimSpace(p.NomeExibicao)
 
-	campos := errValidacao{}
+	campos := validacao.Erros{}
 	switch problema := problemaNomeUsuario(p.NomeUsuario); {
 	case p.NomeUsuario == "":
 		campos["nomeUsuario"] = "obrigatorio"
@@ -220,13 +221,13 @@ func (s *Service) ConcluirPrimeiroAcesso(ctx context.Context, a ator.Ator, p Pri
 // é a vigente é recusada: aceitar um texto que não está mais publicado não vale nada.
 func (s *Service) AceitarTermos(ctx context.Context, a ator.Ator, aceites []Aceite) error {
 	if len(aceites) == 0 {
-		return errValidacao{"aceites": "obrigatorio"}
+		return validacao.Erros{"aceites": "obrigatorio"}
 	}
 	agora := s.agora().UTC()
 	registros := make([]AceiteTermo, 0, len(aceites))
 	for _, ac := range aceites {
 		if !slices.Contains(versoesVigentes, ac) {
-			return errValidacao{"aceites": "obrigatorio"}
+			return validacao.Erros{"aceites": "obrigatorio"}
 		}
 		registros = append(registros, AceiteTermo{UsuarioID: a.UsuarioID, Documento: ac.Documento, Versao: ac.Versao, AceitoEm: agora})
 	}

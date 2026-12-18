@@ -1,6 +1,6 @@
 # Sonora — Banco de dados (MVP)
 
-> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1); catálogo, escutas e favoritos vêm com as features deles.
+> Rascunho v0.2 (2026-12-15). PostgreSQL, versão 18. Tabelas criadas por **migrações `.sql` com goose** e lidas/escritas pelo **GORM**. Cada feature cria as tabelas dela numa migração própria: `00001_contas.sql` traz as de conta e login (3.1) e `00002_catalogo.sql` as do catálogo (3.2); escutas e favoritos vêm com as features deles.
 
 ## 1. Convenções
 
@@ -199,7 +199,7 @@ Se ficar caro com o crescimento, vira uma tabela de contadores atualizada no reg
 
 Quando dois release groups são mesclados no MusicBrainz, o MBID antigo passa a devolver o novo. Na re-sincronização:
 - Se o MBID novo **não** existe no nosso banco: atualiza `albuns.mbid` para o novo.
-- Se o MBID novo **já** existe: numa transação, aponta as `escutas` e `favoritos` do álbum antigo para o novo (resolvendo duplicata no top 4) e apaga o antigo.
+- Se o MBID novo **já** existe: numa transação, aponta as `escutas` e `favoritos` do álbum antigo para o novo (resolvendo duplicata no top 4) e apaga o antigo. **Ainda não implementado** (entra com escutas e favoritos): por enquanto as duas linhas ficam, e o detalhe pelo MBID antigo responde com o álbum do MBID novo.
 
 ## 7. Exclusão de conta (LGPD)
 

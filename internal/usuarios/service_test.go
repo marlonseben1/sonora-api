@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
+	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
 
 type repoFalso struct {
@@ -383,20 +384,20 @@ func TestConcluirPrimeiroAcessoValidaOsCampos(t *testing.T) {
 	versaoAntiga := []Aceite{{Documento: "termos", Versao: "2020-01-01"}, versoesVigentes[1]}
 	casos := map[string]struct {
 		estragar func(*PrimeiroAcesso)
-		campos   errValidacao
+		campos   validacao.Erros
 	}{
-		"nome de usuário vazio":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "" }, errValidacao{"nomeUsuario": "obrigatorio"}},
-		"nome de usuário maiúsculo":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "Ana" }, errValidacao{"nomeUsuario": "nomeUsuarioInvalido"}},
-		"nome de usuário curto":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "an" }, errValidacao{"nomeUsuario": "nomeUsuarioInvalido"}},
-		"nome de usuário reservado":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "admin" }, errValidacao{"nomeUsuario": "reservado"}},
-		"nome de exibição só espaço":           {func(p *PrimeiroAcesso) { p.NomeExibicao = "   " }, errValidacao{"nomeExibicao": "obrigatorio"}},
-		"nome de exibição com quebra de linha": {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\nSouza" }, errValidacao{"nomeExibicao": "caractereInvalido"}},
-		"nome de exibição com nulo":            {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\x00" }, errValidacao{"nomeExibicao": "caractereInvalido"}},
-		"nome de exibição com 31":              {func(p *PrimeiroAcesso) { p.NomeExibicao = "Conceição Aparecida da Conceiçã" }, errValidacao{"nomeExibicao": "muitoLongo"}},
-		"sem aceites":                          {func(p *PrimeiroAcesso) { p.Aceites = nil }, errValidacao{"aceites": "obrigatorio"}},
-		"aceite de versão antiga":              {func(p *PrimeiroAcesso) { p.Aceites = versaoAntiga }, errValidacao{"aceites": "obrigatorio"}},
-		"sem declarar a idade":                 {func(p *PrimeiroAcesso) { p.DeclaroIdadeMinima = false }, errValidacao{"declaroIdadeMinima": "obrigatorio"}},
-		"tudo errado de uma vez": {func(p *PrimeiroAcesso) { *p = PrimeiroAcesso{} }, errValidacao{
+		"nome de usuário vazio":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "" }, validacao.Erros{"nomeUsuario": "obrigatorio"}},
+		"nome de usuário maiúsculo":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "Ana" }, validacao.Erros{"nomeUsuario": "nomeUsuarioInvalido"}},
+		"nome de usuário curto":                {func(p *PrimeiroAcesso) { p.NomeUsuario = "an" }, validacao.Erros{"nomeUsuario": "nomeUsuarioInvalido"}},
+		"nome de usuário reservado":            {func(p *PrimeiroAcesso) { p.NomeUsuario = "admin" }, validacao.Erros{"nomeUsuario": "reservado"}},
+		"nome de exibição só espaço":           {func(p *PrimeiroAcesso) { p.NomeExibicao = "   " }, validacao.Erros{"nomeExibicao": "obrigatorio"}},
+		"nome de exibição com quebra de linha": {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\nSouza" }, validacao.Erros{"nomeExibicao": "caractereInvalido"}},
+		"nome de exibição com nulo":            {func(p *PrimeiroAcesso) { p.NomeExibicao = "Ana\x00" }, validacao.Erros{"nomeExibicao": "caractereInvalido"}},
+		"nome de exibição com 31":              {func(p *PrimeiroAcesso) { p.NomeExibicao = "Conceição Aparecida da Conceiçã" }, validacao.Erros{"nomeExibicao": "muitoLongo"}},
+		"sem aceites":                          {func(p *PrimeiroAcesso) { p.Aceites = nil }, validacao.Erros{"aceites": "obrigatorio"}},
+		"aceite de versão antiga":              {func(p *PrimeiroAcesso) { p.Aceites = versaoAntiga }, validacao.Erros{"aceites": "obrigatorio"}},
+		"sem declarar a idade":                 {func(p *PrimeiroAcesso) { p.DeclaroIdadeMinima = false }, validacao.Erros{"declaroIdadeMinima": "obrigatorio"}},
+		"tudo errado de uma vez": {func(p *PrimeiroAcesso) { *p = PrimeiroAcesso{} }, validacao.Erros{
 			"nomeUsuario": "obrigatorio", "nomeExibicao": "obrigatorio", "aceites": "obrigatorio", "declaroIdadeMinima": "obrigatorio",
 		}},
 	}
@@ -409,7 +410,7 @@ func TestConcluirPrimeiroAcessoValidaOsCampos(t *testing.T) {
 
 			_, err := NewService(repo).ConcluirPrimeiroAcesso(context.Background(), a, p)
 
-			var campos errValidacao
+			var campos validacao.Erros
 			if !errors.As(err, &campos) || !reflect.DeepEqual(campos, c.campos) {
 				t.Fatalf("esperava %v, veio %v", c.campos, err)
 			}
@@ -465,7 +466,7 @@ func TestVersaoNovaDosTermosFicaPendenteAteAceitar(t *testing.T) {
 		t.Fatalf("termos pendentes %v, esperava só os termos novos", c.TermosPendentes)
 	}
 
-	if err := svc.AceitarTermos(context.Background(), a, []Aceite{original[0]}); !errors.As(err, new(errValidacao)) {
+	if err := svc.AceitarTermos(context.Background(), a, []Aceite{original[0]}); !errors.As(err, new(validacao.Erros)) {
 		t.Errorf("aceitar a versão antiga deveria dar erro de validação, veio %v", err)
 	}
 	if err := svc.AceitarTermos(context.Background(), a, []Aceite{termosNovos}); err != nil {

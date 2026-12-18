@@ -9,7 +9,7 @@ registra os álbuns que escutou com nota de meia em meia estrela e comentário, 
 tudo num diário. Perfis são vistos só por quem está logado. O site React (PWA) fica no repositório
 separado `sonora-web`; um app Flutter vem depois.
 
-Estado: scaffold pronto e **login com Google + sessão** implementados (`internal/auth`, `internal/usuarios`); primeiro acesso e o resto do produto ainda não. O planejamento está em `docs/`.
+Estado: scaffold, **login com Google + sessão**, **primeiro acesso** e **catálogo** (busca e detalhe de álbum pelo MusicBrainz, sem capas guardadas) implementados (`internal/auth`, `internal/usuarios`, `internal/catalogo`); escutas, favoritos e perfis ainda não. O planejamento está em `docs/`.
 
 ## Documentação (leia antes de mexer)
 
@@ -45,7 +45,7 @@ Nenhum subagent pode commitar, dar push, resetar ou mergear. Podem criar branch.
 ```
 cmd/api/main.go                 servidor e subcomandos "migrate" e "health"
 cmd/openapi3/                   converte o Swagger 2.0 do swag em OpenAPI 3.0
-internal/platform/              config, database, httpx, token, ator, musicbrainz (sem regra de negócio)
+internal/platform/              config, database, httpx, token, ator, validacao, musicbrainz (sem regra de negócio)
 internal/<dominio>/             routes → handler → service → repository → model
 db/migrations/                  goose (.sql embutido no binário)
 docs/swagger/openapi.json       contrato gerado por make swagger (não editar à mão)

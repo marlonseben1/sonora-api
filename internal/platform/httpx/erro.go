@@ -18,6 +18,11 @@ type RespostaErro struct {
 	Erro Erro `json:"erro"`
 } //	@name	RespostaErro
 
+// ErroValidacao é a resposta 422 com o código do problema de cada campo.
+func ErroValidacao(campos map[string]string) Erro {
+	return Erro{Codigo: "validacao", Mensagem: "Confira os campos destacados.", Campos: campos}
+}
+
 // AbortarComErro responde com o envelope de erro e interrompe a request: nenhum handler
 // ou middleware seguinte roda depois dela.
 func AbortarComErro(c *gin.Context, status int, e Erro) {
