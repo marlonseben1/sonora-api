@@ -5,6 +5,11 @@
 //	@version		0.1.0
 //	@description	API da Sonora, um diário de álbuns.
 //	@BasePath		/v1
+//
+//	@securityDefinitions.apikey	Bearer
+//	@in							header
+//	@name						Authorization
+//	@description				"Bearer " seguido do access token devolvido por /auth/refresh.
 package main
 
 import (
@@ -25,9 +30,12 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 
 	"github.com/marlonseben1/sonora-api/db"
+	"github.com/marlonseben1/sonora-api/internal/auth"
 	"github.com/marlonseben1/sonora-api/internal/platform/config"
 	"github.com/marlonseben1/sonora-api/internal/platform/database"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
+	"github.com/marlonseben1/sonora-api/internal/platform/token"
+	"github.com/marlonseben1/sonora-api/internal/usuarios"
 )
 
 const uso = `uso:
@@ -89,7 +97,7 @@ func servir() error {
 	if err := r.SetTrustedProxies(nil); err != nil {
 		return fmt.Errorf("configurar proxies: %w", err)
 	}
-	r.Use(httpx.RequestID(), httpx.Log(log), httpx.Recover(log))
+	r.Use(httpx.RequestID(), httpx.Log(log), httpx.Recover(log), httpx.CORS(cfg.SiteURL))
 
 	// Fora do /v1 e do Swagger: quem chama é a infraestrutura, não o site.
 	r.GET("/healthz", func(c *gin.Context) {
@@ -106,6 +114,15 @@ func servir() error {
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	tokens := token.New([]byte(cfg.JWTSecret))
+	google := auth.NewGoogle(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.APIURL+"/v1/auth/google/retorno")
+	contas := usuarios.NewService(usuarios.NewRepository(conn))
+	authSvc := auth.NewService(auth.NewRepository(conn), google, contas, tokens)
+
+	v1 := r.Group("/v1")
+	auth.Rotas(v1, auth.NewHandler(authSvc, log, cfg.APIURL, cfg.SiteURL, []byte(cfg.CookieSecret)),
+		httpx.Autenticar(tokens), httpx.ConferirOrigem(cfg.SiteURL))
 
 	// Contrato e UI só em dev: o site lê o openapi.json direto do repo.
 	if cfg.Env == config.EnvDev {

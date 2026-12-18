@@ -17,6 +17,8 @@ func Open(ctx context.Context, url string) (*gorm.DB, error) {
 	db, err := gorm.Open(postgres.Open(url), &gorm.Config{
 		// Erros voltam como retorno e são logados por quem chamou, com o requestId.
 		Logger: logger.Discard,
+		// Converte violação de UNIQUE em gorm.ErrDuplicatedKey, sem depender do código do Postgres.
+		TranslateError: true,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("abrir banco: %w", err)
