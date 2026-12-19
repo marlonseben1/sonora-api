@@ -174,7 +174,8 @@ Capa:     ao copiar o álbum ─▶ fila de capas (uma por vez, em segundo plano
 - Paginação por cursor (`?cursor=&limite=`) nas listas que crescem.
 - Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "campos" } }` (códigos no doc api-05).
 - `X-Request-Id` em toda resposta.
-- CORS com lista fixa; `Cache-Control: no-store` nas respostas autenticadas.
+- CORS com lista fixa.
+- Headers de segurança: `X-Content-Type-Options: nosniff` em toda resposta; `Cache-Control: no-store` em toda resposta do `/v1`, inclusive preflight e 404 (a rota da capa troca por `private, max-age=31536000`); `Strict-Transport-Security: max-age=31536000` só em produção (em dev a API roda em `http://localhost`).
 
 - `GET /healthz` e `GET /readyz` ficam **fora do `/v1`**, em inglês e fora do Swagger: quem chama é a infraestrutura (Docker, monitor), não o site, e a resposta não muda com a versão da API.
 - Swagger só em dev (`APP_ENV=dev`): a interface em `/swagger/index.html` e o contrato em `/openapi.json`. Em produção as duas rotas não existem; o site lê o `docs/swagger/openapi.json` do repo.

@@ -20,11 +20,9 @@ var ErroNaoAutenticado = Erro{
 }
 
 // Autenticar exige "Authorization: Bearer <access token>" e guarda o Ator da request,
-// lido depois com AtorDe. Respostas de rota logada não ficam em cache nenhum.
+// lido depois com AtorDe.
 func Autenticar(tokens *token.Assinador) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-
 		bruto, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		if !ok {
 			AbortarComErro(c, http.StatusUnauthorized, ErroNaoAutenticado)

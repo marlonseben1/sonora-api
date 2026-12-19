@@ -106,7 +106,8 @@ func servir() error {
 	if err := r.SetTrustedProxies(nil); err != nil {
 		return fmt.Errorf("configurar proxies: %w", err)
 	}
-	r.Use(httpx.RequestID(), httpx.Log(log), httpx.Recover(log), httpx.CORS(cfg.SiteURL))
+	r.Use(httpx.RequestID(), httpx.Log(log), httpx.Recover(log),
+		httpx.HeadersSeguranca(cfg.Env == config.EnvProd), httpx.CORS(cfg.SiteURL))
 
 	// Fora do /v1 e do Swagger: quem chama é a infraestrutura, não o site.
 	r.GET("/healthz", func(c *gin.Context) {

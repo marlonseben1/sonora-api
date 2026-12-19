@@ -65,7 +65,7 @@
 | RNF-SEC-01 | Autorização **sempre no service** da API: toda escrita confere que o recurso é do usuário autenticado. Nunca confiar em ID vindo do cliente para decidir dono. | M |
 | RNF-SEC-02 | Refresh token guardado só como hash (SHA-256); reuso de um refresh antigo revoga a sessão inteira. | M |
 | RNF-SEC-03 | CORS com lista fixa de origens; `Origin` conferido nas rotas que usam cookie. | M |
-| RNF-SEC-04 | Headers de segurança: `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` em respostas autenticadas; CSP no site. | M |
+| RNF-SEC-04 | Headers de segurança: `Strict-Transport-Security` (em produção), `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` nas respostas da API (`/v1`); CSP no site. | M |
 | RNF-SEC-05 | Limite de tamanho do corpo (64 KB) e rejeição de campos desconhecidos no JSON. | M |
 | RNF-SEC-06 | Rate limit no login, na busca e nas escritas. | M |
 | RNF-SEC-07 | Segredos só por variável de ambiente; nada de segredo no repositório nem na imagem Docker. | M |
