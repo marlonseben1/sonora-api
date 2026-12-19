@@ -220,7 +220,6 @@ func (h *Handler) exportar(c *gin.Context) {
 	// O nome de usuário só tem a-z, 0-9, _ e ., então vai no nome do arquivo sem escapar.
 	arquivo := "sonora-" + x.Conta.NomeUsuario + "-" + x.ExportadoEm.Format("2006-01-02") + ".json"
 	c.Header("Content-Disposition", `attachment; filename="`+arquivo+`"`)
-	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, x)
 }
 

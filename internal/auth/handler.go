@@ -88,7 +88,6 @@ func (h *Handler) iniciar(c *gin.Context) {
 		Secure:   h.cookieSeguro,
 		SameSite: http.SameSiteLaxMode,
 	})
-	c.Header("Cache-Control", "no-store")
 	c.Redirect(http.StatusFound, inicio.URL)
 }
 
@@ -103,7 +102,6 @@ func (h *Handler) iniciar(c *gin.Context) {
 //	@Success		302
 //	@Router			/auth/google/retorno [get]
 func (h *Handler) retorno(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
 	// A URL do retorno tem o code: não vaza no Referer da próxima página.
 	c.Header("Referrer-Policy", "no-referrer")
 
@@ -179,8 +177,6 @@ type respostaRenovar struct {
 //	@Failure		429	{object}	httpx.RespostaErro	"limiteRequisicoes"
 //	@Router			/auth/refresh [post]
 func (h *Handler) renovar(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-
 	refresh, err := c.Cookie(nomeCookieRefresh)
 	if err != nil || refresh == "" {
 		httpx.AbortarComErro(c, http.StatusUnauthorized, erroSessaoRevogada)

@@ -55,7 +55,6 @@ func LimitarNavegacaoPorIP(porMinuto int, destino string) gin.HandlerFunc {
 	esperaDe := novoLimitePorChave(porMinuto, time.Minute)
 	return func(c *gin.Context) {
 		if esperaDe(c.ClientIP()) > 0 {
-			c.Header("Cache-Control", "no-store")
 			c.Redirect(http.StatusFound, destino+"?erro="+codigoLimiteRequisicoes)
 			c.Abort()
 			return

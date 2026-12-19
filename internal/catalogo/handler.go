@@ -101,7 +101,8 @@ func (h *Handler) capa(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", "image/jpeg")
-	c.Header("X-Content-Type-Options", "nosniff")
+	// Troca o no-store que vale para todo o /v1: o ?v= muda quando a capa muda, então a imagem pode ficar em cache
+	// para sempre, só no navegador da pessoa.
 	c.Header("Cache-Control", "private, max-age=31536000")
 	// ServeContent responde 304 ao If-Modified-Since e atende Range.
 	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), f)
