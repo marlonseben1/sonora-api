@@ -33,6 +33,7 @@ import (
 	"github.com/marlonseben1/sonora-api/internal/auth"
 	"github.com/marlonseben1/sonora-api/internal/catalogo"
 	"github.com/marlonseben1/sonora-api/internal/escutas"
+	"github.com/marlonseben1/sonora-api/internal/perfis"
 	"github.com/marlonseben1/sonora-api/internal/platform/config"
 	"github.com/marlonseben1/sonora-api/internal/platform/database"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
@@ -137,6 +138,7 @@ func servir() error {
 	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, exigirCadastro)
 	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
 	escutas.Rotas(v1, escutas.NewHandler(escutasSvc, log), autenticar, exigirCadastro)
+	perfis.Rotas(v1, perfis.NewHandler(perfis.NewService(contas, escutasSvc), log), autenticar, exigirCadastro)
 
 	// Contrato e UI só em dev: o site lê o openapi.json direto do repo.
 	if cfg.Env == config.EnvDev {

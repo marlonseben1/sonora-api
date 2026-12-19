@@ -69,6 +69,18 @@ func (r *Repository) BuscarPorID(ctx context.Context, id uuid.UUID) (u Usuario, 
 	return u, true, nil
 }
 
+// BuscarPorNomeUsuario acha a conta pelo nome de usuário exato. ok é false se não existir.
+func (r *Repository) BuscarPorNomeUsuario(ctx context.Context, nome string) (u Usuario, ok bool, err error) {
+	err = r.db.WithContext(ctx).Where("nome_usuario = ?", nome).Take(&u).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Usuario{}, false, nil
+	}
+	if err != nil {
+		return Usuario{}, false, fmt.Errorf("buscar usuário pelo nome: %w", err)
+	}
+	return u, true, nil
+}
+
 // Aceites lista tudo o que a pessoa já aceitou, em qualquer versão.
 func (r *Repository) Aceites(ctx context.Context, usuarioID uuid.UUID) ([]AceiteTermo, error) {
 	var aceites []AceiteTermo

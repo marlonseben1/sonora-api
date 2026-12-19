@@ -9,7 +9,7 @@ registra os álbuns que escutou com nota de meia em meia estrela e comentário, 
 tudo num diário. Perfis são vistos só por quem está logado. O site React (PWA) fica no repositório
 separado `sonora-web`; um app Flutter vem depois.
 
-Estado: scaffold, **login com Google + sessão**, **primeiro acesso**, **editar perfil**, **top 4**, **catálogo** (busca e detalhe de álbum pelo MusicBrainz, sem capas guardadas) e **escutas** (registrar, editar, excluir, diário e minhas escutas do álbum) implementados (`internal/auth`, `internal/usuarios`, `internal/catalogo`, `internal/escutas`); perfis e estatísticas ainda não. O planejamento está em `docs/`.
+Estado: scaffold, **login com Google + sessão**, **primeiro acesso**, **editar perfil**, **top 4**, **catálogo** (busca e detalhe de álbum pelo MusicBrainz, sem capas guardadas), **escutas** (registrar, editar, excluir, diário e minhas escutas do álbum) e **perfis** (perfil público com estatísticas e o diário da pessoa) implementados (`internal/auth`, `internal/usuarios`, `internal/catalogo`, `internal/escutas`, `internal/perfis`); exclusão de conta, exportação de dados e capas guardadas ainda não. O planejamento está em `docs/`.
 
 ## Documentação (leia antes de mexer)
 

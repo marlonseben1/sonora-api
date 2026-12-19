@@ -29,6 +29,7 @@ type repositorio interface {
 	RegistrarLogin(ctx context.Context, usuarioID, identidadeID uuid.UUID, email string, agora time.Time) error
 	Criar(ctx context.Context, u Usuario, idt Identidade) error
 	BuscarPorID(ctx context.Context, id uuid.UUID) (Usuario, bool, error)
+	BuscarPorNomeUsuario(ctx context.Context, nome string) (Usuario, bool, error)
 	Aceites(ctx context.Context, usuarioID uuid.UUID) ([]AceiteTermo, error)
 	NomeUsuarioEmUso(ctx context.Context, nome string) (bool, error)
 	ConcluirPrimeiroAcesso(ctx context.Context, usuarioID uuid.UUID, nomeUsuario, nomeExibicao string, aceites []AceiteTermo, agora time.Time) error
@@ -276,9 +277,21 @@ func (s *Service) AlterarConta(ctx context.Context, a ator.Ator, alt AlteracaoCo
 	return s.MinhaConta(ctx, a)
 }
 
+// ContaPorNomeUsuario acha a conta pelo nome de usuário exato. ok é false se nenhuma conta
+// usa esse nome agora.
+func (s *Service) ContaPorNomeUsuario(ctx context.Context, nome string) (u Usuario, ok bool, err error) {
+	return s.repo.BuscarPorNomeUsuario(ctx, nome)
+}
+
 // Favoritos devolve o top 4 de quem chamou, em ordem.
 func (s *Service) Favoritos(ctx context.Context, a ator.Ator) (Favoritos, error) {
-	albuns, err := s.repo.Favoritos(ctx, a.UsuarioID)
+	return s.FavoritosDe(ctx, a.UsuarioID)
+}
+
+// FavoritosDe é o top 4 de qualquer pessoa. Não confere quem pode ver: é para quem já decidiu
+// isso, como o perfil (que só mostra contas ativas).
+func (s *Service) FavoritosDe(ctx context.Context, usuarioID uuid.UUID) (Favoritos, error) {
+	albuns, err := s.repo.Favoritos(ctx, usuarioID)
 	if err != nil {
 		return Favoritos{}, err
 	}

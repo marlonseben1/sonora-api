@@ -128,6 +128,15 @@ func (r *repoFalso) BuscarPorID(_ context.Context, id uuid.UUID) (Usuario, bool,
 	return *u, true, nil
 }
 
+func (r *repoFalso) BuscarPorNomeUsuario(_ context.Context, nome string) (Usuario, bool, error) {
+	for _, u := range r.usuarios {
+		if u.NomeUsuario != nil && *u.NomeUsuario == nome {
+			return *u, true, nil
+		}
+	}
+	return Usuario{}, false, nil
+}
+
 func (r *repoFalso) Aceites(_ context.Context, usuarioID uuid.UUID) ([]AceiteTermo, error) {
 	var lista []AceiteTermo
 	for _, ac := range r.aceites {

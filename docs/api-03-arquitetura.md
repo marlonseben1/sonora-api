@@ -99,7 +99,7 @@ internal/escutas/
 
 **Nomes**: arquitetura em inglês (`Handler`, `Service`, `Repository`, `ctx`, `err`, `New…`), domínio em PT-BR (`Escuta`, `Registrar`, `ErrEscutaNaoEncontrada`). Ex.: `func (s *Service) Registrar(ctx context.Context, a ator.Ator, entrada NovaEscuta) (Escuta, error)`.
 
-**Regra de ouro:** a autorização vive no `service`, nunca só no handler. Todo método de service que lê ou muda dado de alguém recebe `a ator.Ator` logo depois do `ctx`. O tipo `Ator` (quem está chamando: `UsuarioID`, `SessaoID`) mora em `internal/platform/ator`, para nenhum domínio precisar importar o `auth`.
+**Regra de ouro:** a autorização vive no `service`, nunca só no handler. Todo método de service que lê ou muda dado de alguém recebe `a ator.Ator` logo depois do `ctx`. A exceção são os métodos `…De(usuarioID)` (e afins) que um domínio expõe para outro, como o diário e as estatísticas que o `perfis` lê de `escutas`: eles não autorizam nada e só podem ser chamados por outro service que já decidiu quem pode ver, nunca direto de um handler. O tipo `Ator` (quem está chamando: `UsuarioID`, `SessaoID`) mora em `internal/platform/ator`, para nenhum domínio precisar importar o `auth`.
 
 **Imports entre domínios** (igual ao "imports só descem" do site):
 

@@ -3,6 +3,7 @@ package escutas
 import (
 	"context"
 	"encoding/base64"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ type repositorio interface {
 	Excluir(ctx context.Context, usuarioID, id uuid.UUID) (bool, error)
 	Diario(ctx context.Context, usuarioID uuid.UUID, depoisDe *cursor, limite int) ([]Registro, error)
 	DoAlbum(ctx context.Context, usuarioID, albumMBID uuid.UUID) ([]Registro, error)
+	ContagemPorNota(ctx context.Context, usuarioID uuid.UUID) ([]ContagemNota, error)
 }
 
 type copiasDeAlbum interface {
@@ -194,6 +196,12 @@ func (s *Service) Excluir(ctx context.Context, a ator.Ator, idTexto string) erro
 // Diario lista as escutas de quem chamou, da mais recente para a mais antiga, uma página por
 // vez. cursor é o proximoCursor da página anterior (vazio na primeira).
 func (s *Service) Diario(ctx context.Context, a ator.Ator, cursorTexto, limiteTexto string) (PaginaEscutas, error) {
+	return s.DiarioDe(ctx, a.UsuarioID, cursorTexto, limiteTexto)
+}
+
+// DiarioDe é o Diario de qualquer pessoa. Não confere quem pode ver: é para quem já decidiu
+// isso, como o perfil (que só mostra contas ativas).
+func (s *Service) DiarioDe(ctx context.Context, usuarioID uuid.UUID, cursorTexto, limiteTexto string) (PaginaEscutas, error) {
 	limite := limitePadrao
 	if limiteTexto != "" {
 		n, err := strconv.Atoi(limiteTexto)
@@ -206,13 +214,13 @@ func (s *Service) Diario(ctx context.Context, a ator.Ator, cursorTexto, limiteTe
 	if cursorTexto != "" {
 		c, err := lerCursor(cursorTexto)
 		if err != nil {
-			return PaginaEscutas{}, errCursorInvalido
+			return PaginaEscutas{}, ErrCursorInvalido
 		}
 		depoisDe = &c
 	}
 
 	// Um a mais que o limite, só para saber se existe próxima página.
-	linhas, err := s.repo.Diario(ctx, a.UsuarioID, depoisDe, limite+1)
+	linhas, err := s.repo.Diario(ctx, usuarioID, depoisDe, limite+1)
 	if err != nil {
 		return PaginaEscutas{}, err
 	}
@@ -227,6 +235,44 @@ func (s *Service) Diario(ctx context.Context, a ator.Ator, cursorTexto, limiteTe
 		p.Itens = append(p.Itens, escutaDe(l))
 	}
 	return p, nil
+}
+
+// Recentes são as n escutas mais recentes de uma pessoa, na ordem do diário. Como DiarioDe,
+// não confere quem pode ver.
+func (s *Service) Recentes(ctx context.Context, usuarioID uuid.UUID, n int) ([]Escuta, error) {
+	linhas, err := s.repo.Diario(ctx, usuarioID, nil, n)
+	if err != nil {
+		return nil, err
+	}
+	escutas := make([]Escuta, 0, len(linhas))
+	for _, l := range linhas {
+		escutas = append(escutas, escutaDe(l))
+	}
+	return escutas, nil
+}
+
+// Estatisticas conta as escutas de uma pessoa por nota e tira a média. Como DiarioDe, não
+// confere quem pode ver.
+func (s *Service) Estatisticas(ctx context.Context, usuarioID uuid.UUID) (Estatisticas, error) {
+	contagens, err := s.repo.ContagemPorNota(ctx, usuarioID)
+	if err != nil {
+		return Estatisticas{}, err
+	}
+	e := Estatisticas{Distribuicao: make([]int, notaMax-notaMin+1)}
+	soma := 0
+	for _, c := range contagens {
+		e.Distribuicao[c.Nota-notaMin] = c.Quantidade
+		e.TotalEscutas += c.Quantidade
+		soma += c.Nota * c.Quantidade
+	}
+	if e.TotalEscutas > 0 {
+		// A nota vai de 1 a 10 (meias estrelas): a média em estrelas é soma/total/2, e com uma
+		// casa é round(soma/total/2*10)/10 = round(soma*5/total)/10. Em inteiros até a divisão
+		// final, para 3.85 não virar 3.8 por erro de ponto flutuante.
+		media := math.Round(float64(soma*5)/float64(e.TotalEscutas)) / 10
+		e.Media = &media
+	}
+	return e, nil
 }
 
 // DoAlbum lista as escutas de quem chamou para um álbum, com a nota atual (a da escuta mais
@@ -328,7 +374,7 @@ func lerCursor(texto string) (cursor, error) {
 	}
 	dataTexto, idTexto, ok := strings.Cut(string(bruto), "|")
 	if !ok {
-		return cursor{}, errCursorInvalido
+		return cursor{}, ErrCursorInvalido
 	}
 	d, err := time.Parse(formatoData, dataTexto)
 	if err != nil {

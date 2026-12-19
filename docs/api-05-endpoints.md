@@ -95,9 +95,15 @@ Regras das escutas:
 | Método | Rota | Quem | O que faz | RF |
 |---|---|---|---|---|
 | GET | `/v1/perfis/{nomeUsuario}` | logado | `{ nomeExibicao, nomeUsuario, bio, favoritos[4], estatisticas, escutasRecentes[8], ehVoce }`. **Sem e-mail.** Conta em exclusão ou sem primeiro acesso → `404` | PERF-04, PERF-05 |
-| GET | `/v1/perfis/{nomeUsuario}/escutas?cursor=&limite=` | logado | Diário de outra pessoa, só leitura | ESC-05 |
+| GET | `/v1/perfis/{nomeUsuario}/escutas?cursor=&limite=` | logado | Diário de outra pessoa, só leitura, com as mesmas páginas, limites e erros do meu diário | ESC-05 |
 
-`ehVoce` é `true` quando o perfil é de quem chamou (o site usa para mostrar "Editar perfil"). Sem login, o site manda para `/entrar?voltarPara=/@usuario`.
+- `ehVoce` é `true` quando o perfil é de quem chamou (o site usa para mostrar "Editar perfil"). Sem login, o site manda para `/entrar?voltarPara=/@usuario`.
+- `favoritos`: o top 4 como no `GET /v1/minha-conta/favoritos` (em ordem, sem buracos, de 0 a 4 álbuns).
+- `estatisticas`: `{ totalEscutas, media, distribuicao }` (exemplo na seção 8). Cada escuta conta, inclusive as repetidas do mesmo álbum. `media` em estrelas com uma casa (`3.8`), arredondada (3,75 vira 3,8); `null` sem escutas. `distribuicao` tem sempre 10 contagens: a 1ª é ½ estrela e a 10ª, 5 estrelas.
+- `escutasRecentes`: as 8 mais recentes, no formato do diário (o site mostra 6 no celular).
+- Nome de usuário com maiúsculas acha o perfil (`/@Ana.Souza` abre `ana.souza`).
+- Quem troca de nome de usuário libera o antigo na hora: `/@antigo` dá `404 perfilNaoEncontrado` até outra pessoa escolher esse nome, e aí abre o perfil dela. Sem redirecionamento no MVP.
+- As duas exigem o primeiro acesso concluído e os termos em dia (`403`).
 
 ## 8. Formato de alguns objetos
 
