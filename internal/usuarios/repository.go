@@ -182,7 +182,7 @@ func (r *Repository) AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mu
 func (r *Repository) Favoritos(ctx context.Context, usuarioID uuid.UUID) ([]AlbumDoTop, error) {
 	var albuns []AlbumDoTop
 	err := r.db.WithContext(ctx).Raw(`
-		SELECT a.mbid, a.titulo, a.credito, a.ano
+		SELECT a.mbid, a.titulo, a.credito, a.ano, a.tem_capa, a.capa_versao
 		FROM favoritos f
 		JOIN albuns a ON a.id = f.album_id
 		WHERE f.usuario_id = ?

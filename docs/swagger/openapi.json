@@ -866,6 +866,106 @@
         ]
       }
     },
+    "/albuns/{mbid}/capa/{tamanho}": {
+      "get": {
+        "description": "Imagem JPEG da capa que a API guardou do Cover Art Archive, em 250 ou 500 px. O endereço vem pronto na capaUrl dos álbuns (a de 500 troca o tamanho no caminho); o ?v= muda quando a capa muda, então a resposta pode ficar em cache para sempre. Como exige o token, o site baixa a imagem com fetch e mostra como blob.",
+        "parameters": [
+          {
+            "description": "MBID do release group",
+            "in": "path",
+            "name": "mbid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Tamanho em px",
+            "in": "path",
+            "name": "tamanho",
+            "required": true,
+            "schema": {
+              "enum": [
+                "250",
+                "500"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Versão da capa (só para o cache do navegador)",
+            "in": "query",
+            "name": "v",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente ou termosPendentes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "capaNaoEncontrada"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Capa guardada do álbum",
+        "tags": [
+          "albuns"
+        ]
+      }
+    },
     "/albuns/{mbid}/minhas-escutas": {
       "get": {
         "description": "Da mais recente para a mais antiga, com a nota atual (a da escuta mais recente). Sem escuta, notaAtual é null e a lista vem vazia. Não chama o MusicBrainz.",

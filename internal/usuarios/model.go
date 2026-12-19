@@ -157,10 +157,12 @@ func (favorito) TableName() string { return "favoritos" }
 
 // AlbumDoTop é um álbum do top 4 como o repositório lê do banco, já na ordem das posições.
 type AlbumDoTop struct {
-	MBID    uuid.UUID `gorm:"column:mbid"`
-	Titulo  string    `gorm:"column:titulo"`
-	Credito string    `gorm:"column:credito"`
-	Ano     *int      `gorm:"column:ano"`
+	MBID       uuid.UUID  `gorm:"column:mbid"`
+	Titulo     string     `gorm:"column:titulo"`
+	Credito    string     `gorm:"column:credito"`
+	Ano        *int       `gorm:"column:ano"`
+	TemCapa    *bool      `gorm:"column:tem_capa"`
+	CapaVersao *time.Time `gorm:"column:capa_versao"`
 }
 
 // carenciaExclusao é quanto tempo a conta espera entre o pedido de exclusão e ser apagada de

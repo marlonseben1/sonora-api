@@ -44,6 +44,24 @@ func converter() error {
 	if doc3.Paths == nil {
 		doc3.Paths = openapi3.NewPaths()
 	}
+	// Rotas que devolvem outra coisa além de JSON (a capa, que é JPEG): o Swagger 2.0 tem um só
+	// "produces" por rota, e o conversor põe todas as respostas nele; mas as respostas com um
+	// objeto (os erros) continuam sendo JSON.
+	for _, item := range doc3.Paths.Map() {
+		for _, op := range item.Operations() {
+			for _, resp := range op.Responses.Map() {
+				if resp.Value == nil {
+					continue
+				}
+				for tipo, mt := range resp.Value.Content {
+					if tipo != "application/json" && mt.Schema != nil && mt.Schema.Ref != "" {
+						resp.Value.Content = openapi3.NewContentWithJSONSchemaRef(mt.Schema)
+						break
+					}
+				}
+			}
+		}
+	}
 
 	convertido, err := json.MarshalIndent(doc3, "", "  ")
 	if err != nil {

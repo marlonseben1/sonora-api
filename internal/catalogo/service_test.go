@@ -24,6 +24,8 @@ type repoFalso struct {
 	albuns map[uuid.UUID]*albumFalso
 	salvos int
 	trocas [][2]uuid.UUID
+	// antesDaTroca, se não nil, roda no começo do TrocarMBID (para simular outra request).
+	antesDaTroca func()
 }
 
 func novoRepoFalso() *repoFalso {
@@ -42,23 +44,56 @@ func (r *repoFalso) BuscarPorMBID(_ context.Context, mbid uuid.UUID) (Album, []A
 	return a.album, artistas, true, nil
 }
 
-func (r *repoFalso) Salvar(_ context.Context, a Album, creditos []CreditoNovo) (uuid.UUID, error) {
+func (r *repoFalso) Salvar(_ context.Context, a Album, creditos []CreditoNovo) (Album, error) {
 	r.salvos++
 	a.ID = uuid.New()
 	if existente, ok := r.albuns[a.MBID]; ok {
-		a.ID = existente.album.ID
+		// Como o upsert de verdade: o estado da capa fica como estava.
+		e := existente.album
+		a.ID, a.TemCapa, a.CapaID, a.CapaVersao = e.ID, e.TemCapa, e.CapaID, e.CapaVersao
 	}
 	r.albuns[a.MBID] = &albumFalso{album: a, creditos: creditos}
-	return a.ID, nil
+	return a, nil
 }
 
-func (r *repoFalso) TrocarMBID(_ context.Context, antigo, novo uuid.UUID) error {
+func (r *repoFalso) TrocarMBID(_ context.Context, antigo, novo uuid.UUID) (bool, error) {
 	r.trocas = append(r.trocas, [2]uuid.UUID{antigo, novo})
+	if r.antesDaTroca != nil {
+		r.antesDaTroca()
+	}
+	if _, ok := r.albuns[novo]; ok {
+		return false, nil
+	}
 	a := r.albuns[antigo]
 	delete(r.albuns, antigo)
 	a.album.MBID = novo
+	a.album.TemCapa, a.album.CapaID, a.album.CapaVersao = nil, nil, nil
 	r.albuns[novo] = a
+	return true, nil
+}
+
+func (r *repoFalso) GuardarCapa(_ context.Context, mbid uuid.UUID, capaID string, versao time.Time) error {
+	a := &r.albuns[mbid].album
+	tem := true
+	a.TemCapa, a.CapaID, a.CapaVersao = &tem, &capaID, &versao
 	return nil
+}
+
+func (r *repoFalso) MarcarSemCapa(_ context.Context, mbid uuid.UUID) error {
+	a := &r.albuns[mbid].album
+	tem := false
+	a.TemCapa, a.CapaID, a.CapaVersao = &tem, nil, nil
+	return nil
+}
+
+func (r *repoFalso) AlbunsParaCapa(context.Context) ([]Album, error) {
+	var lista []Album
+	for _, a := range r.albuns {
+		if a.album.TemCapa == nil || a.album.CapaVersao != nil {
+			lista = append(lista, a.album)
+		}
+	}
+	return lista, nil
 }
 
 type mbFalso struct {
@@ -153,8 +188,9 @@ func novoMBFalso() *mbFalso {
 	}
 }
 
-func novoServiceTeste(repo *repoFalso, mb *mbFalso) *Service {
-	s := NewService(repo, mb)
+func novoServiceTeste(t *testing.T, repo *repoFalso, mb *mbFalso) *Service {
+	t.Helper()
+	s := NewService(repo, mb, novoCAAFalso(), t.TempDir())
 	s.agora = func() time.Time { return agoraTeste }
 	return s
 }
@@ -186,7 +222,7 @@ func TestBuscarValida(t *testing.T) {
 	for _, c := range casos {
 		t.Run(c.nome, func(t *testing.T) {
 			mb := novoMBFalso()
-			_, err := novoServiceTeste(novoRepoFalso(), mb).Buscar(t.Context(), c.q, c.pagina)
+			_, err := novoServiceTeste(t, novoRepoFalso(), mb).Buscar(t.Context(), c.q, c.pagina)
 			var campos validacao.Erros
 			if !errors.As(err, &campos) || !reflect.DeepEqual(campos, c.campos) {
 				t.Fatalf("erro = %v, quer %v", err, c.campos)
@@ -205,7 +241,7 @@ func TestBuscarMontaPagina(t *testing.T) {
 	single.TipoPrimario = "Single"
 	mb.busca = musicbrainz.ResultadoBusca{Total: 45, ReleaseGroups: []musicbrainz.ReleaseGroup{clubeDaEsquina(), single}}
 
-	p, err := novoServiceTeste(novoRepoFalso(), mb).Buscar(t.Context(), "  clube   esquina ", "2")
+	p, err := novoServiceTeste(t, novoRepoFalso(), mb).Buscar(t.Context(), "  clube   esquina ", "2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +269,7 @@ func TestBuscarMontaPagina(t *testing.T) {
 func TestBuscarUltimaPaginaNaoTemMais(t *testing.T) {
 	mb := novoMBFalso()
 	mb.busca = musicbrainz.ResultadoBusca{Total: 21, ReleaseGroups: []musicbrainz.ReleaseGroup{clubeDaEsquina()}}
-	p, err := novoServiceTeste(novoRepoFalso(), mb).Buscar(t.Context(), "clube", "2")
+	p, err := novoServiceTeste(t, novoRepoFalso(), mb).Buscar(t.Context(), "clube", "2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +281,7 @@ func TestBuscarUltimaPaginaNaoTemMais(t *testing.T) {
 func TestBuscarUsaCache(t *testing.T) {
 	mb := novoMBFalso()
 	mb.busca = musicbrainz.ResultadoBusca{Total: 1, ReleaseGroups: []musicbrainz.ReleaseGroup{clubeDaEsquina()}}
-	s := novoServiceTeste(novoRepoFalso(), mb)
+	s := novoServiceTeste(t, novoRepoFalso(), mb)
 
 	for _, q := range []string{"Clube", "clube"} {
 		if _, err := s.Buscar(t.Context(), q, ""); err != nil {
@@ -267,7 +303,7 @@ func TestBuscarUsaCache(t *testing.T) {
 
 func TestBuscarCacheTemLimite(t *testing.T) {
 	mb := novoMBFalso()
-	s := novoServiceTeste(novoRepoFalso(), mb)
+	s := novoServiceTeste(t, novoRepoFalso(), mb)
 	for i := range buscasMax + 10 {
 		if _, err := s.Buscar(t.Context(), "busca "+strconv.Itoa(i), ""); err != nil {
 			t.Fatal(err)
@@ -281,7 +317,7 @@ func TestBuscarCacheTemLimite(t *testing.T) {
 func TestBuscarMusicBrainzFora(t *testing.T) {
 	mb := novoMBFalso()
 	mb.erroBusca = musicbrainz.ErrIndisponivel
-	_, err := novoServiceTeste(novoRepoFalso(), mb).Buscar(t.Context(), "clube", "")
+	_, err := novoServiceTeste(t, novoRepoFalso(), mb).Buscar(t.Context(), "clube", "")
 	if !errors.Is(err, ErrCatalogoIndisponivel) {
 		t.Fatalf("erro = %v, quer ErrCatalogoIndisponivel", err)
 	}
@@ -289,7 +325,7 @@ func TestBuscarMusicBrainzFora(t *testing.T) {
 
 func TestDetalheMBIDInvalido(t *testing.T) {
 	mb := novoMBFalso()
-	_, err := novoServiceTeste(novoRepoFalso(), mb).Detalhe(t.Context(), "nao-e-uuid")
+	_, err := novoServiceTeste(t, novoRepoFalso(), mb).Detalhe(t.Context(), "nao-e-uuid")
 	if !errors.Is(err, ErrAlbumNaoEncontrado) {
 		t.Fatalf("erro = %v", err)
 	}
@@ -300,7 +336,7 @@ func TestDetalheMBIDInvalido(t *testing.T) {
 
 func TestDetalheCopiaNaPrimeiraVez(t *testing.T) {
 	repo, mb := novoRepoFalso(), novoMBFalso()
-	d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +376,7 @@ func TestDetalheCopiaNaPrimeiraVez(t *testing.T) {
 func TestDetalheSemEdicaoOficial(t *testing.T) {
 	repo, mb := novoRepoFalso(), novoMBFalso()
 	delete(mb.releases, clubeMBID.String())
-	d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +388,7 @@ func TestDetalheSemEdicaoOficial(t *testing.T) {
 func TestDetalheCopiaRecenteNaoChamaMusicBrainz(t *testing.T) {
 	repo, mb := novoRepoFalso(), novoMBFalso()
 	repo.albuns[clubeMBID] = copiaDoClube(agoraTeste.Add(-validadeCopia + time.Hour))
-	d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +400,7 @@ func TestDetalheCopiaRecenteNaoChamaMusicBrainz(t *testing.T) {
 func TestDetalheCopiaVelhaSincroniza(t *testing.T) {
 	repo, mb := novoRepoFalso(), novoMBFalso()
 	repo.albuns[clubeMBID] = copiaDoClube(agoraTeste.Add(-validadeCopia - time.Hour))
-	d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +429,7 @@ func TestDetalheMusicBrainzFalha(t *testing.T) {
 			if c.temCopia {
 				repo.albuns[clubeMBID] = copiaDoClube(velha)
 			}
-			d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+			d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 			if c.querErro != nil {
 				if !errors.Is(err, c.querErro) {
 					t.Fatalf("erro = %v, quer %v", err, c.querErro)
@@ -412,7 +448,7 @@ func TestDetalheTipoNaoAceito(t *testing.T) {
 	rg := clubeDaEsquina()
 	rg.TipoPrimario = "Single"
 	mb.releaseGroups[clubeMBID.String()] = rg
-	_, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	_, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if !errors.Is(err, ErrAlbumNaoEncontrado) || repo.salvos != 0 {
 		t.Fatalf("erro = %v, salvos = %d", err, repo.salvos)
 	}
@@ -424,7 +460,7 @@ func TestDetalheTipoNaoAceitoComCopia(t *testing.T) {
 	rg.TipoPrimario = "Single"
 	mb.releaseGroups[clubeMBID.String()] = rg
 	repo.albuns[clubeMBID] = copiaDoClube(agoraTeste.Add(-validadeCopia - time.Hour))
-	d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), clubeMBID.String())
+	d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), clubeMBID.String())
 	if err != nil || d.Titulo != "Clube da Esquina (cópia)" || repo.salvos != 0 {
 		t.Fatalf("erro = %v, título = %q, salvos = %d", err, d.Titulo, repo.salvos)
 	}
@@ -441,7 +477,7 @@ func TestDetalheMesclado(t *testing.T) {
 		copia.album.MBID = antigo
 		repo.albuns[antigo] = copia
 
-		d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), antigo.String())
+		d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), antigo.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -458,7 +494,7 @@ func TestDetalheMesclado(t *testing.T) {
 		mb.releaseGroups[antigo.String()] = clubeDaEsquina()
 		repo.albuns[clubeMBID] = copiaDoClube(agoraTeste)
 
-		d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), antigo.String())
+		d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), antigo.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +511,7 @@ func TestDetalheMesclado(t *testing.T) {
 		copia.album.MBID = antigo
 		repo.albuns[antigo] = copia
 
-		d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), antigo.String())
+		d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), antigo.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -490,7 +526,7 @@ func TestDetalheMesclado(t *testing.T) {
 		mb.erroReleases = musicbrainz.ErrIndisponivel
 		repo.albuns[clubeMBID] = copiaDoClube(agoraTeste.Add(-validadeCopia - time.Hour))
 
-		d, err := novoServiceTeste(repo, mb).Detalhe(t.Context(), antigo.String())
+		d, err := novoServiceTeste(t, repo, mb).Detalhe(t.Context(), antigo.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +538,7 @@ func TestDetalheMesclado(t *testing.T) {
 
 func TestGarantirDevolveOIDDaCopia(t *testing.T) {
 	repo, mb := novoRepoFalso(), novoMBFalso()
-	s := novoServiceTeste(repo, mb)
+	s := novoServiceTeste(t, repo, mb)
 
 	novo, err := s.Garantir(t.Context(), clubeMBID.String())
 	if err != nil {

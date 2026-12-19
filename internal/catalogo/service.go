@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,8 +46,11 @@ var tiposAceitos = []string{"Album", "EP"}
 
 type repositorio interface {
 	BuscarPorMBID(ctx context.Context, mbid uuid.UUID) (Album, []ArtistaCreditado, bool, error)
-	Salvar(ctx context.Context, a Album, creditos []CreditoNovo) (uuid.UUID, error)
-	TrocarMBID(ctx context.Context, antigo, novo uuid.UUID) error
+	Salvar(ctx context.Context, a Album, creditos []CreditoNovo) (Album, error)
+	TrocarMBID(ctx context.Context, antigo, novo uuid.UUID) (bool, error)
+	GuardarCapa(ctx context.Context, mbid uuid.UUID, capaID string, versao time.Time) error
+	MarcarSemCapa(ctx context.Context, mbid uuid.UUID) error
+	AlbunsParaCapa(ctx context.Context) ([]Album, error)
 }
 
 type catalogoExterno interface {
@@ -57,12 +62,18 @@ type catalogoExterno interface {
 
 // Service tem as regras do catálogo.
 type Service struct {
-	repo  repositorio
-	mb    catalogoExterno
-	agora func() time.Time
+	repo     repositorio
+	mb       catalogoExterno
+	caa      acervoDeCapas
+	dirCapas string
+	agora    func() time.Time
 
 	mu     sync.Mutex
 	buscas map[string]buscaGuardada
+	// filaCapas são os álbuns esperando a capa ser conferida; naFila evita pôr o mesmo álbum
+	// duas vezes (protegido por mu).
+	filaCapas chan uuid.UUID
+	naFila    map[uuid.UUID]bool
 }
 
 type buscaGuardada struct {
@@ -70,9 +81,18 @@ type buscaGuardada struct {
 	expira time.Time
 }
 
-// NewService cria o Service.
-func NewService(repo repositorio, mb catalogoExterno) *Service {
-	return &Service{repo: repo, mb: mb, agora: time.Now, buscas: map[string]buscaGuardada{}}
+// NewService cria o Service. As capas ficam em dirCapas, uma pasta por álbum.
+func NewService(repo repositorio, mb catalogoExterno, caa acervoDeCapas, dirCapas string) *Service {
+	return &Service{
+		repo:      repo,
+		mb:        mb,
+		caa:       caa,
+		dirCapas:  dirCapas,
+		agora:     time.Now,
+		buscas:    map[string]buscaGuardada{},
+		filaCapas: make(chan uuid.UUID, tamanhoFilaCapas),
+		naFila:    map[uuid.UUID]bool{},
+	}
 }
 
 // Buscar procura álbuns e EPs no MusicBrainz pelo título ou pelo artista. Nada é gravado
@@ -133,7 +153,8 @@ func (s *Service) Buscar(ctx context.Context, q, paginaTexto string) (PaginaBusc
 			Ano:              anoDe(rg.DataLancamento),
 			TipoPrimario:     rg.TipoPrimario,
 			TiposSecundarios: rg.TiposSecundarios,
-			CapaURL:          CapaURL(mbid),
+			// A busca não consulta o banco: a capa vem sempre do Cover Art Archive.
+			CapaURL: CapaURL(mbid, nil, nil),
 		})
 	}
 	s.guardarBusca(chave, p, agora)
@@ -182,13 +203,16 @@ func (s *Service) Detalhe(ctx context.Context, mbidTexto string) (Detalhe, error
 }
 
 // AlbumCopiado é um álbum que já tem cópia local, com o id interno para outro domínio
-// apontar para ele (uma escuta, por exemplo).
+// apontar para ele (uma escuta, por exemplo). TemCapa e CapaVersao servem para montar a
+// CapaURL.
 type AlbumCopiado struct {
-	ID      uuid.UUID
-	MBID    uuid.UUID
-	Titulo  string
-	Credito string
-	Ano     *int
+	ID         uuid.UUID
+	MBID       uuid.UUID
+	Titulo     string
+	Credito    string
+	Ano        *int
+	TemCapa    *bool
+	CapaVersao *time.Time
 }
 
 // Garantir faz o mesmo que abrir o detalhe (copia na primeira vez, sincroniza a cópia velha,
@@ -199,7 +223,10 @@ func (s *Service) Garantir(ctx context.Context, mbidTexto string) (AlbumCopiado,
 		return AlbumCopiado{}, err
 	}
 	a := c.album
-	return AlbumCopiado{ID: a.ID, MBID: a.MBID, Titulo: a.Titulo, Credito: a.Credito, Ano: a.Ano}, nil
+	return AlbumCopiado{
+		ID: a.ID, MBID: a.MBID, Titulo: a.Titulo, Credito: a.Credito, Ano: a.Ano,
+		TemCapa: a.TemCapa, CapaVersao: a.CapaVersao,
+	}, nil
 }
 
 type copiaLocal struct {
@@ -339,13 +366,23 @@ func (s *Service) copiaAtual(ctx context.Context, mbidTexto string) (copiaLocal,
 	// A troca só acontece com a sincronização completa em mãos: se o MusicBrainz falhar no
 	// meio, a cópia continua achável pelo mbid antigo.
 	if trocarMBID {
-		if err := s.repo.TrocarMBID(ctx, mbid, mbidAtual); err != nil {
+		trocou, err := s.repo.TrocarMBID(ctx, mbid, mbidAtual)
+		if err != nil {
 			return copiaLocal{}, err
 		}
+		// As imagens do mbid antigo não valem mais. Se outra request criou a cópia do mbid
+		// novo antes, a linha antiga continua com a capa dela, e as imagens ficam. Se não der
+		// para apagar, só sobra lixo no disco: não é motivo para falhar a request.
+		if trocou {
+			_ = os.RemoveAll(filepath.Join(s.dirCapas, mbid.String()))
+		}
 	}
-	if novo.ID, err = s.repo.Salvar(ctx, novo, creditos); err != nil {
+	if novo, err = s.repo.Salvar(ctx, novo, creditos); err != nil {
 		return copiaLocal{}, err
 	}
+	// Cópia nova ou sincronizada: a capa é conferida em segundo plano, e até lá a capaUrl
+	// continua como estava.
+	s.enfileirarCapa(novo.MBID)
 	return copiaLocal{novo, artistasNovo}, nil
 }
 
@@ -371,7 +408,7 @@ func detalheDe(a Album, artistas []ArtistaCreditado) Detalhe {
 		TipoPrimario:     a.TipoPrimario,
 		TiposSecundarios: tipos,
 		Faixas:           f,
-		CapaURL:          CapaURL(a.MBID),
+		CapaURL:          CapaURL(a.MBID, a.TemCapa, a.CapaVersao),
 	}
 }
 
@@ -395,11 +432,4 @@ func anoDe(data string) *int {
 		return nil
 	}
 	return &ano
-}
-
-// CapaURL aponta para a capa no Cover Art Archive. Por enquanto a API não guarda capas, então
-// é sempre essa; se o álbum não tiver capa lá, o site cai no placeholder quando a imagem falha.
-func CapaURL(mbid uuid.UUID) *string {
-	u := "https://coverartarchive.org/release-group/" + mbid.String() + "/front-250"
-	return &u
 }

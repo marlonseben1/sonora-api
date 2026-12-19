@@ -35,6 +35,7 @@ import (
 	"github.com/marlonseben1/sonora-api/internal/escutas"
 	"github.com/marlonseben1/sonora-api/internal/perfis"
 	"github.com/marlonseben1/sonora-api/internal/platform/config"
+	"github.com/marlonseben1/sonora-api/internal/platform/coverart"
 	"github.com/marlonseben1/sonora-api/internal/platform/database"
 	"github.com/marlonseben1/sonora-api/internal/platform/httpx"
 	"github.com/marlonseben1/sonora-api/internal/platform/musicbrainz"
@@ -42,7 +43,8 @@ import (
 	"github.com/marlonseben1/sonora-api/internal/usuarios"
 )
 
-// versaoAPI vai no User-Agent das chamadas ao MusicBrainz; acompanha o @version acima.
+// versaoAPI vai no User-Agent das chamadas ao MusicBrainz e ao Cover Art Archive; acompanha a
+// versão da anotação no topo do arquivo.
 const versaoAPI = "0.1.0"
 
 const uso = `uso:
@@ -124,7 +126,11 @@ func servir() error {
 
 	tokens := token.New([]byte(cfg.JWTSecret))
 	google := auth.NewGoogle(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.APIURL+"/v1/auth/google/retorno")
-	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
+	if err := os.MkdirAll(cfg.CapasDir, 0o750); err != nil {
+		return fmt.Errorf("criar pasta das capas: %w", err)
+	}
+	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato),
+		coverart.New(versaoAPI, cfg.MusicBrainzContato), cfg.CapasDir)
 	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
 	contas := usuarios.NewService(usuarios.NewRepository(conn), catalogoSvc, escutasSvc)
 	authSvc := auth.NewService(auth.NewRepository(conn), google, contas, tokens)
@@ -152,13 +158,17 @@ func servir() error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	// Rotina de limpeza: apaga as contas com a exclusão vencida e as sessões expiradas há mais
-	// de 30 dias. Uma goroutine basta enquanto houver uma instância da API; roda ao subir e
-	// de hora em hora, para a conta sumir no máximo uma hora depois da carência.
+	// Fila de capas: baixa do Cover Art Archive, uma por vez, as capas dos álbuns copiados.
+	go catalogoSvc.ProcessarCapas(ctx, log)
+
+	// Rotina de hora em hora: apaga as contas com a exclusão vencida e as sessões expiradas há
+	// mais de 30 dias, e põe de volta na fila as capas pendentes. Uma goroutine basta enquanto
+	// houver uma instância da API; roda ao subir e de hora em hora, para a conta sumir no
+	// máximo uma hora depois da carência.
 	go func() {
 		// Desligar a API no meio de uma rodada cancela o DELETE (que volta atrás inteiro): não é
 		// erro, a próxima rodada apaga.
-		limpar := func() {
+		rodada := func() {
 			if n, err := contas.ApagarContasVencidas(ctx); err != nil && ctx.Err() == nil {
 				log.ErrorContext(ctx, "apagar contas vencidas", slog.Any("erro", err))
 			} else if n > 0 {
@@ -169,8 +179,11 @@ func servir() error {
 			} else if n > 0 {
 				log.InfoContext(ctx, "sessões expiradas apagadas", slog.Int64("quantidade", n))
 			}
+			if err := catalogoSvc.ReenfileirarCapas(ctx); err != nil && ctx.Err() == nil {
+				log.ErrorContext(ctx, "reenfileirar capas", slog.Any("erro", err))
+			}
 		}
-		limpar()
+		rodada()
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
@@ -178,7 +191,7 @@ func servir() error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				limpar()
+				rodada()
 			}
 		}
 	}()

@@ -68,10 +68,12 @@ sonora-api/
 │   │   ├── token/                # assinar e validar o access token
 │   │   ├── ator/                 # quem está chamando (UsuarioID, SessaoID), usado pelos services
 │   │   ├── validacao/            # erros de validação por campo (campo → código), devolvidos pelos services
-│   │   └── musicbrainz/          # cliente HTTP: fila de 1 req/s, User-Agent, busca, release group
+│   │   ├── musicbrainz/          # cliente HTTP: fila de 1 req/s, User-Agent, busca, release group
+│   │   └── coverart/             # cliente do Cover Art Archive: id da capa frontal e download
 │   ├── auth/                     # login Google, sessões, refresh, cookie, logout
 │   ├── usuarios/                 # minha conta, nome de usuário, termos, top 4, exclusão, exportação
-│   ├── catalogo/                 # álbuns e artistas: busca, detalhe, cópia local, re-sincronização
+│   ├── catalogo/                 # álbuns e artistas: busca, detalhe, cópia local, re-sincronização,
+│   │                             #   fila e rota das capas guardadas
 │   ├── escutas/                  # registrar, editar, excluir, diário, nota atual, estatísticas
 │   └── perfis/                   # leitura (só logado): /perfis/{nomeUsuario} e o diário da pessoa
 ├── db/migrations/                # goose: 00001_contas.sql, ... (cada feature traz as tabelas dela)
@@ -189,10 +191,13 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
+RUN mkdir -p /out/dados/capas
 
-# 2) Roda. Só o binário, certificados CA e fusos; sem shell, sem root.
+# 2) Roda. Só o binário, a pasta das capas, certificados CA e fusos; sem shell, sem root.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/api /api
+COPY --from=build --chown=65532:65532 /out/dados /dados
+ENV CAPAS_DIR=/dados/capas
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/api", "health"]
 ENTRYPOINT ["/api"]
@@ -200,6 +205,7 @@ ENTRYPOINT ["/api"]
 
 - `CGO_ENABLED=0` gera um binário estático (não depende de bibliotecas do sistema), por isso roda numa imagem sem nada.
 - As migrações vão **dentro do binário** (`embed`), então a imagem final não precisa de arquivos extras.
+- A pasta das capas é criada no estágio de build (a imagem final não tem shell para um `mkdir`) e copiada com o dono `65532`, o usuário `nonroot`, para a API poder gravar. O volume das capas é montado em `/dados/capas`.
 - Sem shell nem `curl` na imagem, o `HEALTHCHECK` usa o subcomando `api health`, que chama `/healthz` no localhost e sai com 0 ou 1.
 - Tamanho medido no scaffold: ~54 MB descompactada (a estimativa inicial era 15–25 MB). A interface do Swagger embutida pelo `gin-swagger` entra no binário mesmo sem ser servida em produção.
 
@@ -215,7 +221,8 @@ ENTRYPOINT ["/api"]
 | `SITE_URL` | sim, no servidor | Origem do site, sem barra no final (`http://localhost:5173`). Destino dos redirects do login e a única origem liberada no CORS e na checagem de `Origin` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | sim, no servidor | Cliente OAuth "Aplicativo da Web" do Google Cloud, com `API_URL/v1/auth/google/retorno` entre os URIs de redirecionamento autorizados |
 | `JWT_SECRET` | sim, no servidor | Assina o access token. Mínimo de 32 caracteres (`openssl rand -base64 32`) |
-| `MUSICBRAINZ_CONTATO` | sim, no servidor | Contato (e-mail ou URL) que vai no `User-Agent` das chamadas ao MusicBrainz, exigido pelas regras de uso deles |
+| `MUSICBRAINZ_CONTATO` | sim, no servidor | Contato (e-mail ou URL) que vai no `User-Agent` das chamadas ao MusicBrainz, exigido pelas regras de uso deles. O mesmo `User-Agent` vai nas chamadas ao Cover Art Archive |
+| `CAPAS_DIR` | sim, no servidor | Pasta das capas guardadas (`./dados/capas` em dev, ignorada pelo git). A imagem do container já define `/dados/capas`, onde vai o volume. A API cria a pasta ao subir se ela não existir |
 | `COOKIE_SECRET` | sim, no servidor | Assina o cookie do login. Separada da `JWT_SECRET` para uma não servir para forjar o outro. Mínimo de 32 caracteres |
 
 `.env.example` tem os valores de dev, incluindo as senhas do Postgres de `deploy/compose.yaml`.

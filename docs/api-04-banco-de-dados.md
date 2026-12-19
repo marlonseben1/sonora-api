@@ -116,9 +116,11 @@ MVP: **10 tabelas**, além da `goose_db_version` do goose.
 | `capa_id` | `text` NULL | Id da imagem no Cover Art Archive (vem no endereço para onde o `front-250` redireciona). Na ressincronização, só baixa a capa de novo se o id mudou |
 | `capa_versao` | `timestamptz` NULL | Quando a capa guardada mudou pela última vez; vira o `?v=` da URL. `NULL` = ainda não guardada |
 | `sincronizado_em` | `timestamptz` NOT NULL | Última cópia do MusicBrainz; re-sincroniza com mais de 30 dias |
+| `criado_em` | `timestamptz` NOT NULL | |
 
 Capas: **as imagens não ficam no banco.** Ao copiar o álbum, a API baixa a capa de 250 e de 500 px do Cover Art Archive para um volume do container (`/dados/capas/{mbid}/`) e a serve em `/v1/albuns/{mbid}/capa/{250|500}`, só para quem está logado. O banco guarda só `tem_capa`, `capa_id` e `capa_versao`. Na ressincronização de 30 dias, a API confere o id da imagem e só baixa de novo se ele mudou. Na exclusão de conta as capas ficam, como os álbuns.
-| `criado_em` | `timestamptz` NOT NULL | |
+
+A fila de capas é uma goroutine que atende um álbum por vez (o mesmo `User-Agent` do MusicBrainz, com o contato). Entram nela o álbum recém-copiado e o ressincronizado. A rotina de hora em hora (seção 7) põe de volta os álbuns com `tem_capa` `NULL` (download que falhou, ou álbum copiado antes das capas existirem) e os que têm capa guardada mas perderam os arquivos (o volume fica fora do backup). Sem capa no acervo: `tem_capa = false` e os arquivos somem. Quando o MusicBrainz mescla o álbum e a cópia troca de `mbid`, a capa volta a "não verificada" e a pasta do `mbid` antigo é apagada.
 
 **`albuns_artistas`** — crédito do álbum (pode ter mais de um artista).
 
@@ -208,7 +210,7 @@ Quando dois release groups são mesclados no MusicBrainz, o MBID antigo passa a 
 2. Entrar de novo dentro dos 7 dias limpa `exclusao_agendada_em` (cancela).
 3. A rotina de limpeza apaga `usuarios` vencidos. O `ON DELETE CASCADE` leva identidades, sessões, tokens, aceites, escutas e favoritos. Álbuns e artistas ficam (não são dado pessoal).
 
-Sem worker no MVP (A6): a rotina é uma goroutine com `time.Ticker` dentro da API (funciona com uma instância), que roda ao subir e de hora em hora, então a conta some no máximo uma hora depois da carência. A mesma rotina apaga as sessões expiradas há mais de 30 dias (o `CASCADE` leva os refresh delas).
+Sem worker no MVP (A6): a rotina é uma goroutine com `time.Ticker` dentro da API (funciona com uma instância), que roda ao subir e de hora em hora, então a conta some no máximo uma hora depois da carência. A mesma rotina apaga as sessões expiradas há mais de 30 dias (o `CASCADE` leva os refresh delas) e põe de volta na fila as capas pendentes (seção 3.2).
 
 Entre o pedido e o fim da carência, a conta conta como inexistente para tudo o que a lê pelo id (o access token que sobrou dá `401`). Só o login, que acha a conta pela identidade do Google, a enxerga, e é ele que cancela a exclusão.
 

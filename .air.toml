@@ -6,7 +6,7 @@ tmp_dir = "tmp"
   cmd = "go build -o ./tmp/api ./cmd/api"
   entrypoint = ["./tmp/api"]
   include_ext = ["go", "sql"]
-  exclude_dir = ["tmp", "bin", "docs", "deploy"]
+  exclude_dir = ["tmp", "bin", "docs", "deploy", "dados"]
   delay = 500
 
 [misc]

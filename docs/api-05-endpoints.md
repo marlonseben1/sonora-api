@@ -61,10 +61,10 @@ Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
 |---|---|---|---|---|
 | GET | `/v1/albuns/busca?q=&pagina=` | logado | Proxy da busca do MusicBrainz (fila de 1 req/s, cache de 24 h). Só **álbum e EP**. `{ itens, pagina, temMais }`, 20 por página, até a página 50. Itens: `{ mbid, titulo, credito, ano, tipoPrimario, tiposSecundarios, capaUrl }`. Nada é gravado no banco | CAT-01, CAT-02 |
 | GET | `/v1/albuns/{mbid}` | logado | Detalhe com faixas. Copia/re-sincroniza do MusicBrainz se preciso. MusicBrainz fora + cópia existente → devolve a cópia | CAT-03, CAT-06 |
-| GET | `/v1/albuns/{mbid}/capa/{250\|500}?v=` | logado | Capa guardada no volume da API. `Cache-Control: private, max-age=31536000`. `404` se ainda não foi guardada | CAT-03 |
+| GET | `/v1/albuns/{mbid}/capa/{250\|500}?v=` | logado | Capa guardada no volume da API. `Cache-Control: private, max-age=31536000`. `404 capaNaoEncontrada` se ainda não foi guardada, o álbum não tem capa ou o tamanho não é 250 nem 500 | CAT-03 |
 | GET | `/v1/albuns/{mbid}/minhas-escutas` | logado | `{ notaAtual, escutas: [...] }` do usuário para esse álbum | CAT-04, ESC-06 |
 
-Validação da busca (`422 validacao`): `q` vazio (depois de tirar espaços) → `obrigatorio`; mais de 100 caracteres → `muitoLongo`; `pagina` fora de 1–50 ou não numérica → `foraDoIntervalo`. MBID mal formado no detalhe responde `404 albumNaoEncontrado`. Álbum mesclado no MusicBrainz: o detalhe pelo MBID antigo responde com o `mbid` novo, e o site deve usar o da resposta. As duas rotas exigem o primeiro acesso concluído e os termos em dia (`403`).
+Validação da busca (`422 validacao`): `q` vazio (depois de tirar espaços) → `obrigatorio`; mais de 100 caracteres → `muitoLongo`; `pagina` fora de 1–50 ou não numérica → `foraDoIntervalo`. MBID mal formado no detalhe responde `404 albumNaoEncontrado`. Álbum mesclado no MusicBrainz: o detalhe pelo MBID antigo responde com o `mbid` novo, e o site deve usar o da resposta. As três rotas exigem o primeiro acesso concluído e os termos em dia (`403`).
 
 Capas: todo objeto de álbum traz `capaUrl`, e o site usa só ela. Álbum copiado com capa guardada → `/v1/albuns/{mbid}/capa/250?v=…` (a de 500 px troca o tamanho no caminho). Álbum ainda não copiado ou com download pendente (como na busca) → URL do Cover Art Archive (`https://coverartarchive.org/release-group/{mbid}/front-250`). Sem capa → `null`, e o site mostra o placeholder. A rota da capa exige login: o site baixa a imagem com o token e mostra como `blob`; só a URL do Cover Art Archive vai num `<img>` comum.
 
@@ -147,6 +147,7 @@ Regras das escutas:
 | 403 | `termosPendentes` | Versão nova dos termos não aceita |
 | 403 | `origemNaoPermitida` | `Origin` fora da lista nas rotas com cookie |
 | 404 | `albumNaoEncontrado` | MBID inexistente no MusicBrainz |
+| 404 | `capaNaoEncontrada` | Capa não guardada (ainda não baixada ou álbum sem capa) ou tamanho inválido |
 | 404 | `escutaNaoEncontrada` | Não existe **ou** não é sua |
 | 404 | `perfilNaoEncontrado` | Nome de usuário inexistente, conta em exclusão |
 | 409 | `nomeUsuarioEmUso` | Nome já escolhido por outra pessoa |

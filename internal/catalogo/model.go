@@ -26,6 +26,11 @@ type Album struct {
 	ReleaseMBID      *uuid.UUID `gorm:"column:release_mbid"`
 	Faixas           faixas     `gorm:"column:faixas"`
 	SincronizadoEm   time.Time  `gorm:"column:sincronizado_em"`
+	// TemCapa é nil enquanto o Cover Art Archive não foi consultado.
+	TemCapa *bool   `gorm:"column:tem_capa"`
+	CapaID  *string `gorm:"column:capa_id"`
+	// CapaVersao é quando a capa guardada mudou pela última vez; nil se ainda não foi guardada.
+	CapaVersao *time.Time `gorm:"column:capa_versao"`
 }
 
 // TableName diz ao GORM o nome da tabela.
@@ -92,6 +97,9 @@ var (
 	ErrAlbumNaoEncontrado = errors.New("álbum não encontrado")
 	// ErrCatalogoIndisponivel quer dizer que o MusicBrainz falhou e não há cópia local.
 	ErrCatalogoIndisponivel = errors.New("catálogo indisponível")
+	// ErrCapaNaoEncontrada quer dizer que a capa pedida não está guardada (ainda não foi
+	// baixada, o álbum não tem capa ou o tamanho não existe).
+	ErrCapaNaoEncontrada = errors.New("capa não encontrada")
 )
 
 // faixas é a coluna jsonb albuns.faixas.
