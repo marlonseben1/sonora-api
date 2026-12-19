@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/marlonseben1/sonora-api/internal/catalogo"
+	"github.com/marlonseben1/sonora-api/internal/escutas"
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
 	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
@@ -30,6 +31,8 @@ type repoFalso struct {
 	favoritos map[uuid.UUID][]uuid.UUID
 	// gravacoesFavoritos conta as chamadas a SubstituirFavoritos.
 	gravacoesFavoritos int
+	// sessoesRevogadas guarda de quem o AgendarExclusao derrubou as sessões.
+	sessoesRevogadas []uuid.UUID
 }
 
 func novoRepoFalso() *repoFalso {
@@ -55,6 +58,36 @@ func (r *repoFalso) SubstituirFavoritos(_ context.Context, usuarioID uuid.UUID, 
 	}
 	r.favoritos[usuarioID] = albumIDs
 	return nil
+}
+
+func (r *repoFalso) AgendarExclusao(_ context.Context, usuarioID uuid.UUID, apagarEm, _ time.Time) error {
+	u, ok := r.usuarios[usuarioID]
+	if !ok || u.ExclusaoAgendadaEm != nil {
+		return errUsuarioNaoEncontrado
+	}
+	u.ExclusaoAgendadaEm = &apagarEm
+	r.sessoesRevogadas = append(r.sessoesRevogadas, usuarioID)
+	return nil
+}
+
+func (r *repoFalso) ApagarContasVencidas(_ context.Context, agora time.Time) (int64, error) {
+	var n int64
+	for id, u := range r.usuarios {
+		if u.ExclusaoAgendadaEm != nil && !u.ExclusaoAgendadaEm.After(agora) {
+			delete(r.usuarios, id)
+			delete(r.favoritos, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
+// escutasFalsas devolve uma escuta por conta, com o id da conta como id da escuta, para o teste
+// ver de quem são.
+type escutasFalsas struct{}
+
+func (escutasFalsas) TodasDe(_ context.Context, usuarioID uuid.UUID) ([]escutas.Escuta, error) {
+	return []escutas.Escuta{{ID: usuarioID, Nota: 9, OuvidaEm: "2026-12-15"}}, nil
 }
 
 // albunsFalsos faz o papel do catálogo: só conhece os álbuns de catalogoTeste.
@@ -122,7 +155,7 @@ func (r *repoFalso) RegistrarLogin(_ context.Context, usuarioID, identidadeID uu
 
 func (r *repoFalso) BuscarPorID(_ context.Context, id uuid.UUID) (Usuario, bool, error) {
 	u, ok := r.usuarios[id]
-	if !ok {
+	if !ok || u.ExclusaoAgendadaEm != nil {
 		return Usuario{}, false, nil
 	}
 	return *u, true, nil
@@ -231,7 +264,7 @@ func (r *repoFalso) Criar(_ context.Context, u Usuario, idt Identidade) error {
 
 func TestEntrarComGoogleCriaContaComNomeDoGoogle(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 
 	u, err := svc.EntrarComGoogle(context.Background(), ContaGoogle{Sub: "1", Email: "ana@x.com", Nome: "Ana Souza"})
 	if err != nil {
@@ -268,7 +301,7 @@ func TestNomeExibicaoInicial(t *testing.T) {
 
 func TestEntrarComGoogleNumaContaExistenteCancelaAExclusao(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	primeira, err := svc.EntrarComGoogle(context.Background(), ContaGoogle{Sub: "1", Email: "ana@x.com", Nome: "Ana"})
 	if err != nil {
 		t.Fatalf("primeiro login: %v", err)
@@ -299,7 +332,7 @@ func TestEntrarComGoogleAoMesmoTempoUsaAContaCriadaPelaOutraRequest(t *testing.T
 	repo := novoRepoFalso()
 	outra := &Usuario{ID: uuid.Must(uuid.NewV7()), NomeExibicao: "Ana"}
 	repo.criarFalhaUmaVez = outra
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 
 	u, err := svc.EntrarComGoogle(context.Background(), ContaGoogle{Sub: "1", Email: "ana@x.com", Nome: "Ana"})
 	if err != nil {
@@ -409,7 +442,7 @@ func TestMinhaContaSugereONomeLivre(t *testing.T) {
 	a := contaPendente(repo, "Ana Souza", "ana@x.com")
 	contaComNome(repo, "anasouza")
 
-	c, err := NewService(repo, &albunsFalsos{}).MinhaConta(context.Background(), a)
+	c, err := NewService(repo, &albunsFalsos{}, &escutasFalsas{}).MinhaConta(context.Background(), a)
 	if err != nil {
 		t.Fatalf("MinhaConta: %v", err)
 	}
@@ -429,7 +462,7 @@ func TestMinhaContaSugestaoPulaNomeReservado(t *testing.T) {
 	repo := novoRepoFalso()
 	a := contaPendente(repo, "Admin", "admin@x.com")
 
-	c, err := NewService(repo, &albunsFalsos{}).MinhaConta(context.Background(), a)
+	c, err := NewService(repo, &albunsFalsos{}, &escutasFalsas{}).MinhaConta(context.Background(), a)
 	if err != nil {
 		t.Fatalf("MinhaConta: %v", err)
 	}
@@ -440,7 +473,7 @@ func TestMinhaContaSugestaoPulaNomeReservado(t *testing.T) {
 }
 
 func TestMinhaContaDeContaApagada(t *testing.T) {
-	_, err := NewService(novoRepoFalso(), &albunsFalsos{}).MinhaConta(context.Background(), ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())})
+	_, err := NewService(novoRepoFalso(), &albunsFalsos{}, &escutasFalsas{}).MinhaConta(context.Background(), ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())})
 	if !errors.Is(err, errUsuarioNaoEncontrado) {
 		t.Fatalf("esperava errUsuarioNaoEncontrado, veio %v", err)
 	}
@@ -448,7 +481,7 @@ func TestMinhaContaDeContaApagada(t *testing.T) {
 
 func TestConcluirPrimeiroAcesso(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	svc.agora = func() time.Time { return agora }
 	a := contaPendente(repo, "Ana Souza", "ana@x.com")
@@ -483,7 +516,7 @@ func TestConcluirPrimeiroAcessoComNomeEmUso(t *testing.T) {
 	a := contaPendente(repo, "Ana Souza", "ana@x.com")
 	contaComNome(repo, "ana.souza")
 
-	_, err := NewService(repo, &albunsFalsos{}).ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido())
+	_, err := NewService(repo, &albunsFalsos{}, &escutasFalsas{}).ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido())
 
 	if !errors.Is(err, errNomeUsuarioEmUso) {
 		t.Fatalf("esperava errNomeUsuarioEmUso, veio %v", err)
@@ -518,7 +551,7 @@ func TestConcluirPrimeiroAcessoValidaOsCampos(t *testing.T) {
 			p := primeiroAcessoValido()
 			c.estragar(&p)
 
-			_, err := NewService(repo, &albunsFalsos{}).ConcluirPrimeiroAcesso(context.Background(), a, p)
+			_, err := NewService(repo, &albunsFalsos{}, &escutasFalsas{}).ConcluirPrimeiroAcesso(context.Background(), a, p)
 
 			var campos validacao.Erros
 			if !errors.As(err, &campos) || !reflect.DeepEqual(campos, c.campos) {
@@ -535,7 +568,7 @@ func TestNomeUsuarioDisponivel(t *testing.T) {
 	repo := novoRepoFalso()
 	contaComNome(repo, "ana")
 	a := contaPendente(repo, "Bia", "bia@x.com")
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	casos := map[string]Disponibilidade{
 		"bia":   {Disponivel: true},
 		"ana":   {Motivo: "emUso"},
@@ -556,7 +589,7 @@ func TestNomeUsuarioDisponivel(t *testing.T) {
 
 func TestVersaoNovaDosTermosFicaPendenteAteAceitar(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaPendente(repo, "Ana Souza", "ana@x.com")
 	if _, err := svc.ConcluirPrimeiroAcesso(context.Background(), a, primeiroAcessoValido()); err != nil {
 		t.Fatalf("ConcluirPrimeiroAcesso: %v", err)
@@ -589,7 +622,7 @@ func TestVersaoNovaDosTermosFicaPendenteAteAceitar(t *testing.T) {
 
 func TestConferirCadastro(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaPendente(repo, "Ana Souza", "ana@x.com")
 
 	if err := svc.ConferirCadastro(context.Background(), a); !errors.Is(err, errPrimeiroAcessoPendente) {
@@ -617,7 +650,7 @@ func TestConferirCadastro(t *testing.T) {
 }
 
 func TestContaApagadaComTokenAindaValido(t *testing.T) {
-	svc := NewService(novoRepoFalso(), &albunsFalsos{})
+	svc := NewService(novoRepoFalso(), &albunsFalsos{}, &escutasFalsas{})
 	sumida := ator.Ator{UsuarioID: uuid.Must(uuid.NewV7())}
 	ctx := context.Background()
 
@@ -643,7 +676,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestAlterarConta(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	svc.agora = func() time.Time { return agora }
 	a := contaComPerfil(repo, "ana.souza", agora.Add(-31*24*time.Hour))
@@ -670,7 +703,7 @@ func TestAlterarConta(t *testing.T) {
 
 func TestAlterarContaNomeUsuarioAntesDoPrazo(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	svc.agora = func() time.Time { return agora }
 	a := contaComPerfil(repo, "ana.souza", agora.Add(-29*24*time.Hour))
@@ -696,7 +729,7 @@ func TestAlterarContaNomeUsuarioAntesDoPrazo(t *testing.T) {
 
 func TestAlterarContaTrocaConcorrenteFuraPrazo(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	svc.agora = func() time.Time { return agora }
 	a := contaComPerfil(repo, "ana.souza", agora.Add(-31*24*time.Hour))
@@ -718,7 +751,7 @@ func TestAlterarContaTrocaConcorrenteFuraPrazo(t *testing.T) {
 
 func TestAlterarContaValida(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now().Add(-60*24*time.Hour))
 	contaComPerfil(repo, "bia", time.Now().Add(-60*24*time.Hour))
 
@@ -744,7 +777,7 @@ func TestAlterarContaValida(t *testing.T) {
 
 func TestAlterarContaPendenteEApagada(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	pendente := contaPendente(repo, "Ana Souza", "ana@x.com")
 	if _, err := svc.AlterarConta(context.Background(), pendente, AlteracaoConta{Bio: ptr("oi")}); !errors.Is(err, errPrimeiroAcessoPendente) {
 		t.Fatalf("pendente: erro = %v", err)
@@ -760,7 +793,7 @@ func TestAlterarContaPendenteEApagada(t *testing.T) {
 
 func TestAlterarContaBio(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 	for _, bio := range []string{"a\tb\r\nc", strings.Repeat("é", 160)} {
 		c, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{Bio: ptr(bio)})
@@ -772,7 +805,7 @@ func TestAlterarContaBio(t *testing.T) {
 
 func TestAlterarContaSemCampoNaoGrava(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 	if _, err := svc.AlterarConta(context.Background(), a, AlteracaoConta{}); err != nil || repo.alteracoes != 0 {
 		t.Fatalf("erro = %v, gravações = %d", err, repo.alteracoes)
@@ -789,7 +822,7 @@ func titulosDe(f Favoritos) []string {
 
 func TestSalvarFavoritos(t *testing.T) {
 	repo := novoRepoFalso()
-	svc := NewService(repo, &albunsFalsos{})
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 	b := contaComPerfil(repo, "bia", time.Now())
 	if _, err := svc.SalvarFavoritos(context.Background(), b, NovosFavoritos{Albuns: mbids(4)}); err != nil {
@@ -833,7 +866,7 @@ func TestSalvarFavoritos(t *testing.T) {
 func TestSalvarFavoritosValida(t *testing.T) {
 	repo := novoRepoFalso()
 	albuns := &albunsFalsos{}
-	svc := NewService(repo, albuns)
+	svc := NewService(repo, albuns, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 
 	for _, c := range []struct {
@@ -861,7 +894,7 @@ func TestSalvarFavoritosValida(t *testing.T) {
 func TestSalvarFavoritosMBIDsMescladosContamComoRepetidos(t *testing.T) {
 	repo := novoRepoFalso()
 	antigo := uuid.Must(uuid.NewV7()).String()
-	svc := NewService(repo, &albunsFalsos{mesclados: map[string]string{antigo: catalogoTeste[1].MBID.String()}})
+	svc := NewService(repo, &albunsFalsos{mesclados: map[string]string{antigo: catalogoTeste[1].MBID.String()}}, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 
 	_, err := svc.SalvarFavoritos(context.Background(), a, NovosFavoritos{Albuns: []uuid.UUID{catalogoTeste[1].MBID, uuid.MustParse(antigo)}})
@@ -877,7 +910,7 @@ func TestSalvarFavoritosMBIDsMescladosContamComoRepetidos(t *testing.T) {
 func TestSalvarFavoritosErrosDoCatalogo(t *testing.T) {
 	repo := novoRepoFalso()
 	albuns := &albunsFalsos{}
-	svc := NewService(repo, albuns)
+	svc := NewService(repo, albuns, &escutasFalsas{})
 	a := contaComPerfil(repo, "ana.souza", time.Now())
 	if _, err := svc.SalvarFavoritos(context.Background(), a, NovosFavoritos{Albuns: mbids(0, 1)}); err != nil {
 		t.Fatalf("salvar: %v", err)
@@ -900,5 +933,125 @@ func TestSalvarFavoritosErrosDoCatalogo(t *testing.T) {
 	albuns.erro = nil
 	if _, err := svc.SalvarFavoritos(context.Background(), apagada, NovosFavoritos{Albuns: mbids(0)}); !errors.Is(err, errUsuarioNaoEncontrado) {
 		t.Fatalf("conta apagada: erro = %v", err)
+	}
+}
+
+func TestExcluirConta(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	a := contaComPerfil(repo, "ana.souza", agora)
+	b := contaComPerfil(repo, "bia", agora)
+
+	for confirmacao, codigo := range map[string]string{"": "obrigatorio", "  ": "obrigatorio", "bia": "confirmacaoIncorreta", "Ana.Souza": "confirmacaoIncorreta"} {
+		err := svc.ExcluirConta(context.Background(), a, ExclusaoConta{Confirmacao: confirmacao})
+		var campos validacao.Erros
+		if !errors.As(err, &campos) || !reflect.DeepEqual(campos, validacao.Erros{"confirmacao": codigo}) {
+			t.Errorf("confirmação %q: erro = %v, esperava %s", confirmacao, err, codigo)
+		}
+	}
+	if len(repo.sessoesRevogadas) != 0 {
+		t.Fatal("agendou com a confirmação errada")
+	}
+
+	if err := svc.ExcluirConta(context.Background(), a, ExclusaoConta{Confirmacao: " ana.souza "}); err != nil {
+		t.Fatalf("excluir: %v", err)
+	}
+	if got := repo.usuarios[a.UsuarioID].ExclusaoAgendadaEm; got == nil || !got.Equal(agora.Add(7*24*time.Hour)) {
+		t.Errorf("exclusão agendada para %v", got)
+	}
+	if !reflect.DeepEqual(repo.sessoesRevogadas, []uuid.UUID{a.UsuarioID}) {
+		t.Errorf("sessões revogadas de %v", repo.sessoesRevogadas)
+	}
+	if repo.usuarios[b.UsuarioID].ExclusaoAgendadaEm != nil {
+		t.Error("a outra conta foi marcada junto")
+	}
+
+	// O access token que sobrou deixa de valer em tudo, até no pedido repetido.
+	if _, err := svc.MinhaConta(context.Background(), a); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("minha conta: erro = %v", err)
+	}
+	if err := svc.ConferirCadastro(context.Background(), a); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("cadastro: erro = %v", err)
+	}
+	if err := svc.ExcluirConta(context.Background(), a, ExclusaoConta{Confirmacao: "ana.souza"}); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("excluir de novo: erro = %v", err)
+	}
+	if _, err := svc.Exportar(context.Background(), a); !errors.Is(err, errUsuarioNaoEncontrado) {
+		t.Errorf("exportar: erro = %v", err)
+	}
+}
+
+func TestExcluirEExportarComPrimeiroAcessoPendente(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
+	p := contaPendente(repo, "Ana", "ana@x.com")
+	if err := svc.ExcluirConta(context.Background(), p, ExclusaoConta{Confirmacao: "ana"}); !errors.Is(err, errPrimeiroAcessoPendente) {
+		t.Errorf("excluir: erro = %v", err)
+	}
+	if _, err := svc.Exportar(context.Background(), p); !errors.Is(err, errPrimeiroAcessoPendente) {
+		t.Errorf("exportar: erro = %v", err)
+	}
+}
+
+func TestApagarContasVencidas(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	vencida := contaComPerfil(repo, "vencida", agora)
+	aindaNao := contaComPerfil(repo, "ainda.nao", agora)
+	ativa := contaComPerfil(repo, "ativa", agora)
+	repo.usuarios[vencida.UsuarioID].ExclusaoAgendadaEm = ptr(agora.Add(-time.Minute))
+	repo.usuarios[aindaNao.UsuarioID].ExclusaoAgendadaEm = ptr(agora.Add(time.Minute))
+
+	n, err := svc.ApagarContasVencidas(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("apagadas = %d, erro = %v", n, err)
+	}
+	if _, ok := repo.usuarios[vencida.UsuarioID]; ok {
+		t.Error("a conta vencida ficou")
+	}
+	if _, ok := repo.usuarios[aindaNao.UsuarioID]; !ok {
+		t.Error("apagou antes de vencer")
+	}
+	if _, ok := repo.usuarios[ativa.UsuarioID]; !ok {
+		t.Error("apagou uma conta ativa")
+	}
+}
+
+func TestExportar(t *testing.T) {
+	repo := novoRepoFalso()
+	svc := NewService(repo, &albunsFalsos{}, &escutasFalsas{})
+	agora := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	svc.agora = func() time.Time { return agora }
+	// Lida do banco no fuso do processo: a exportação devolve em UTC, como o resto da API.
+	a := contaComPerfil(repo, "ana.souza", agora.Add(-time.Hour).In(time.FixedZone("BRT", -3*60*60)))
+	contaComPerfil(repo, "bia", agora)
+	repo.usuarios[a.UsuarioID].Bio = "oi"
+	// Só a versão antiga dos termos aceita: termos pendentes não bloqueiam a exportação.
+	aceitoEm := agora.Add(-48 * time.Hour)
+	repo.aceites = append(repo.aceites, AceiteTermo{UsuarioID: a.UsuarioID, Documento: "termos", Versao: "2020-01-01", AceitoEm: aceitoEm})
+	if _, err := svc.SalvarFavoritos(context.Background(), a, NovosFavoritos{Albuns: mbids(1, 0)}); err != nil {
+		t.Fatal(err)
+	}
+
+	x, err := svc.Exportar(context.Background(), a)
+	if err != nil {
+		t.Fatalf("exportar: %v", err)
+	}
+	if x.Conta.ID != a.UsuarioID || x.Conta.Email != "ana.souza@x.com" || x.Conta.NomeUsuario != "ana.souza" || x.Conta.Bio != "oi" ||
+		!x.Conta.NomeUsuarioDefinidoEm.Equal(agora.Add(-time.Hour)) || x.Conta.NomeUsuarioDefinidoEm.Location() != time.UTC || !x.ExportadoEm.Equal(agora) {
+		t.Errorf("conta: %+v, exportado em %v", x.Conta, x.ExportadoEm)
+	}
+	if want := []AceiteExportado{{Documento: "termos", Versao: "2020-01-01", AceitoEm: aceitoEm}}; !reflect.DeepEqual(x.Aceites, want) {
+		t.Errorf("aceites: %+v", x.Aceites)
+	}
+	if got := titulosDe(Favoritos{Albuns: x.Favoritos}); !reflect.DeepEqual(got, []string{"Abbey Road", "Clube da Esquina"}) {
+		t.Errorf("favoritos: %v", got)
+	}
+	if len(x.Escutas) != 1 || x.Escutas[0].ID != a.UsuarioID {
+		t.Errorf("escutas de outra conta: %+v", x.Escutas)
 	}
 }

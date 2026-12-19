@@ -57,9 +57,11 @@ func (r *Repository) RegistrarLogin(ctx context.Context, usuarioID, identidadeID
 	})
 }
 
-// BuscarPorID acha a conta. ok é false se ela não existir (por exemplo, já apagada).
+// BuscarPorID acha a conta ativa. ok é false se ela não existir (já apagada) ou tiver a
+// exclusão agendada: o access token que sobrou do pedido de exclusão deixa de valer, e só
+// entrar de novo com o Google (que cancela a exclusão) devolve o acesso.
 func (r *Repository) BuscarPorID(ctx context.Context, id uuid.UUID) (u Usuario, ok bool, err error) {
-	err = r.db.WithContext(ctx).Where("id = ?", id).Take(&u).Error
+	err = r.db.WithContext(ctx).Where("id = ? AND exclusao_agendada_em IS NULL", id).Take(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Usuario{}, false, nil
 	}
@@ -225,6 +227,45 @@ func (r *Repository) SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUI
 		return fmt.Errorf("substituir favoritos: %w", err)
 	}
 	return nil
+}
+
+// AgendarExclusao marca a conta para ser apagada em apagarEm e revoga todas as sessões dela,
+// juntas. As sessões são do login, mas revogar aqui, na mesma transação, evita conta marcada
+// com as sessões de antes vivas. Fica de fora um caso raro: um login em outro aparelho que
+// cancela a exclusão um instante antes deste pedido e só cria a sessão depois dele; essa
+// sessão nasce viva numa conta marcada, e o access token dela dá 401 até a pessoa entrar de
+// novo. Devolve errUsuarioNaoEncontrado se a conta não existe mais ou já tinha a exclusão
+// agendada.
+func (r *Repository) AgendarExclusao(ctx context.Context, usuarioID uuid.UUID, apagarEm, agora time.Time) error {
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&Usuario{}).Where("id = ? AND exclusao_agendada_em IS NULL", usuarioID).
+			Updates(map[string]any{"exclusao_agendada_em": apagarEm, "atualizado_em": agora})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errUsuarioNaoEncontrado
+		}
+		return tx.Exec(`UPDATE sessoes SET revogada_em = ?, motivo_revogacao = 'exclusao'
+			WHERE usuario_id = ? AND revogada_em IS NULL`, agora, usuarioID).Error
+	})
+	if errors.Is(err, errUsuarioNaoEncontrado) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("agendar exclusão: %w", err)
+	}
+	return nil
+}
+
+// ApagarContasVencidas apaga as contas com a exclusão vencida. O ON DELETE CASCADE leva
+// identidades, sessões, tokens, aceites, escutas e favoritos; álbuns e artistas ficam.
+func (r *Repository) ApagarContasVencidas(ctx context.Context, agora time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("exclusao_agendada_em <= ?", agora).Delete(&Usuario{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("apagar contas vencidas: %w", res.Error)
+	}
+	return res.RowsAffected, nil
 }
 
 // RegistrarAceites grava os aceites. Aceitar de novo uma versão já aceita não muda nada.

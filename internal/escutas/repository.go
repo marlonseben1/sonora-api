@@ -121,3 +121,15 @@ func (r *Repository) ContagemPorNota(ctx context.Context, usuarioID uuid.UUID) (
 	}
 	return contagens, nil
 }
+
+// Todas lista todas as escutas da pessoa, na ordem do diário.
+func (r *Repository) Todas(ctx context.Context, usuarioID uuid.UUID) ([]Registro, error) {
+	var linhas []Registro
+	err := r.db.WithContext(ctx).Raw(selecaoComAlbum+`
+		WHERE e.usuario_id = ?
+		ORDER BY e.ouvida_em DESC, e.id DESC`, usuarioID).Scan(&linhas).Error
+	if err != nil {
+		return nil, fmt.Errorf("listar todas as escutas: %w", err)
+	}
+	return linhas, nil
+}

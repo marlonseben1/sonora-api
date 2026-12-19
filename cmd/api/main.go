@@ -125,7 +125,8 @@ func servir() error {
 	tokens := token.New([]byte(cfg.JWTSecret))
 	google := auth.NewGoogle(ctx, cfg.GoogleClientID, cfg.GoogleClientSecret, cfg.APIURL+"/v1/auth/google/retorno")
 	catalogoSvc := catalogo.NewService(catalogo.NewRepository(conn), musicbrainz.New(versaoAPI, cfg.MusicBrainzContato))
-	contas := usuarios.NewService(usuarios.NewRepository(conn), catalogoSvc)
+	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
+	contas := usuarios.NewService(usuarios.NewRepository(conn), catalogoSvc, escutasSvc)
 	authSvc := auth.NewService(auth.NewRepository(conn), google, contas, tokens)
 
 	autenticar := httpx.Autenticar(tokens)
@@ -136,7 +137,6 @@ func servir() error {
 	usuarios.Rotas(v1, usuariosHandler, autenticar)
 	exigirCadastro := usuariosHandler.ExigirCadastroCompleto()
 	catalogo.Rotas(v1, catalogo.NewHandler(catalogoSvc, log), autenticar, exigirCadastro)
-	escutasSvc := escutas.NewService(escutas.NewRepository(conn), catalogoSvc)
 	escutas.Rotas(v1, escutas.NewHandler(escutasSvc, log), autenticar, exigirCadastro)
 	perfis.Rotas(v1, perfis.NewHandler(perfis.NewService(contas, escutasSvc), log), autenticar, exigirCadastro)
 
@@ -151,6 +151,37 @@ func servir() error {
 		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+
+	// Rotina de limpeza: apaga as contas com a exclusão vencida e as sessões expiradas há mais
+	// de 30 dias. Uma goroutine basta enquanto houver uma instância da API; roda ao subir e
+	// de hora em hora, para a conta sumir no máximo uma hora depois da carência.
+	go func() {
+		// Desligar a API no meio de uma rodada cancela o DELETE (que volta atrás inteiro): não é
+		// erro, a próxima rodada apaga.
+		limpar := func() {
+			if n, err := contas.ApagarContasVencidas(ctx); err != nil && ctx.Err() == nil {
+				log.ErrorContext(ctx, "apagar contas vencidas", slog.Any("erro", err))
+			} else if n > 0 {
+				log.InfoContext(ctx, "contas apagadas", slog.Int64("quantidade", n))
+			}
+			if n, err := authSvc.ApagarSessoesExpiradas(ctx); err != nil && ctx.Err() == nil {
+				log.ErrorContext(ctx, "apagar sessões expiradas", slog.Any("erro", err))
+			} else if n > 0 {
+				log.InfoContext(ctx, "sessões expiradas apagadas", slog.Int64("quantidade", n))
+			}
+		}
+		limpar()
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				limpar()
+			}
+		}
+	}()
 
 	erroServidor := make(chan error, 1)
 	go func() {

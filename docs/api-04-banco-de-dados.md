@@ -206,9 +206,11 @@ Quando dois release groups são mesclados no MusicBrainz, o MBID antigo passa a 
 
 1. Pedido de exclusão: grava `exclusao_agendada_em = now() + 7 dias`, revoga todas as sessões, o perfil some (`404` para os outros).
 2. Entrar de novo dentro dos 7 dias limpa `exclusao_agendada_em` (cancela).
-3. Uma rotina diária apaga `usuarios` vencidos. O `ON DELETE CASCADE` leva identidades, sessões, tokens, aceites, escutas e favoritos. Álbuns e artistas ficam (não são dado pessoal).
+3. A rotina de limpeza apaga `usuarios` vencidos. O `ON DELETE CASCADE` leva identidades, sessões, tokens, aceites, escutas e favoritos. Álbuns e artistas ficam (não são dado pessoal).
 
-Sem worker no MVP (A6): a rotina diária é uma goroutine com `time.Ticker` dentro da API (funciona com uma instância) ou um subcomando rodado por cron no NAS. A mesma rotina limpa sessões expiradas há mais de 30 dias.
+Sem worker no MVP (A6): a rotina é uma goroutine com `time.Ticker` dentro da API (funciona com uma instância), que roda ao subir e de hora em hora, então a conta some no máximo uma hora depois da carência. A mesma rotina apaga as sessões expiradas há mais de 30 dias (o `CASCADE` leva os refresh delas).
+
+Entre o pedido e o fim da carência, a conta conta como inexistente para tudo o que a lê pelo id (o access token que sobrou dá `401`). Só o login, que acha a conta pela identidade do Google, a enxerga, e é ele que cancela a exclusão.
 
 ## 8. Usuários do banco (privilégio mínimo; RNF-SEC-08)
 

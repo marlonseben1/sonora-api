@@ -42,6 +42,10 @@ const (
 	motivoReusoDetectado = "reuso_detectado"
 )
 
+// guardaSessaoExpirada é quanto tempo uma sessão fica no banco depois de expirar antes de ser
+// apagada.
+const guardaSessaoExpirada = 30 * 24 * time.Hour
+
 const (
 	// duracaoSessao é a vida do refresh. Cada refresh empurra o fim da sessão para frente,
 	// então quem usa o site pelo menos uma vez a cada 30 dias não precisa entrar de novo.

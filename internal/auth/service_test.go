@@ -82,6 +82,17 @@ func (r *repoFalso) RevogarSessoesDoUsuario(_ context.Context, usuarioID uuid.UU
 	return nil
 }
 
+func (r *repoFalso) ApagarSessoesExpiradasAntesDe(_ context.Context, limite time.Time) (int64, error) {
+	var n int64
+	for id, s := range r.sessoes {
+		if s.ExpiraEm.Before(limite) {
+			delete(r.sessoes, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
 type provedorFalso struct {
 	conta  usuarios.ContaGoogle
 	err    error
@@ -398,5 +409,32 @@ func TestRenovarNaoRessuscitaSessaoQueSaiuNoMeioDoCaminho(t *testing.T) {
 		if s.MotivoRevogacao == nil || *s.MotivoRevogacao != motivoLogout {
 			t.Errorf("motivo da revogação: %v, esperava continuar %q", s.MotivoRevogacao, motivoLogout)
 		}
+	}
+}
+
+func TestApagarSessoesExpiradasHaMaisDe30Dias(t *testing.T) {
+	c := novoCenario(t, usuarioCom(nil), nil)
+	antiga, recente, ativa := c.entrar(t), c.entrar(t), c.entrar(t)
+	expiraEm := func(e Entrada, quando time.Time) {
+		for _, s := range c.repo.sessoes {
+			for _, tk := range c.repo.tokens {
+				if tk.SessaoID == s.ID && tk.Hash != nil && string(tk.Hash) == string(hashRefresh(e.Refresh)) {
+					s.ExpiraEm = quando
+				}
+			}
+		}
+	}
+	expiraEm(antiga, c.agora.Add(-31*24*time.Hour))
+	expiraEm(recente, c.agora.Add(-29*24*time.Hour))
+
+	n, err := c.svc.ApagarSessoesExpiradas(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("apagadas = %d, erro = %v", n, err)
+	}
+	if len(c.repo.sessoes) != 2 {
+		t.Errorf("sobraram %d sessões, esperava a recente e a ativa", len(c.repo.sessoes))
+	}
+	if _, err := c.svc.Renovar(context.Background(), ativa.Refresh); err != nil {
+		t.Errorf("a sessão ativa caiu: %v", err)
 	}
 }

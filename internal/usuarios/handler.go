@@ -171,6 +171,59 @@ func (h *Handler) salvarFavoritos(c *gin.Context) {
 	c.JSON(http.StatusOK, f)
 }
 
+// excluirConta
+//
+//	@Summary		Exclui a minha conta
+//	@Description	Agenda a exclusão para daqui a 7 dias e derruba todas as sessões (o site volta para Entrar). Entrar de novo com o Google nesse tempo cancela a exclusão. Depois dos 7 dias, a conta e tudo o que é dela (escutas, top 4, aceites) são apagados de verdade. confirmacao é o nome de usuário digitado de novo. Termos pendentes não bloqueiam.
+//	@Tags			minha-conta
+//	@Security		Bearer
+//	@Accept			json
+//	@Param			corpo	body	ExclusaoConta	true	"Confirmação"
+//	@Success		204
+//	@Failure		400	{object}	httpx.RespostaErro	"requisicaoInvalida"
+//	@Failure		401	{object}	httpx.RespostaErro	"naoAutenticado (inclusive conta que já pediu a exclusão)"
+//	@Failure		403	{object}	httpx.RespostaErro	"primeiroAcessoPendente"
+//	@Failure		422	{object}	httpx.RespostaErro	"validacao: confirmacao (obrigatorio, confirmacaoIncorreta)"
+//	@Failure		429	{object}	httpx.RespostaErro	"limiteRequisicoes"
+//	@Router			/minha-conta [delete]
+func (h *Handler) excluirConta(c *gin.Context) {
+	var e ExclusaoConta
+	if !httpx.LerJSON(c, &e) {
+		return
+	}
+	if err := h.svc.ExcluirConta(c.Request.Context(), httpx.AtorDe(c), e); err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+// exportar
+//
+//	@Summary		Exporta os meus dados
+//	@Description	Um arquivo JSON para baixar com a conta (inclusive o e-mail), os aceites dos termos, o top 4 e todas as escutas. Termos pendentes não bloqueiam. 5 por dia.
+//	@Tags			minha-conta
+//	@Security		Bearer
+//	@Produce		json
+//	@Success		200	{object}	Exportacao
+//	@Header			200	{string}	Content-Disposition	"attachment, com o arquivo sonora-<nomeUsuario>-<AAAA-MM-DD>.json"
+//	@Failure		401	{object}	httpx.RespostaErro	"naoAutenticado"
+//	@Failure		403	{object}	httpx.RespostaErro	"primeiroAcessoPendente"
+//	@Failure		429	{object}	httpx.RespostaErro	"limiteRequisicoes"
+//	@Router			/minha-conta/exportacao [get]
+func (h *Handler) exportar(c *gin.Context) {
+	x, err := h.svc.Exportar(c.Request.Context(), httpx.AtorDe(c))
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	// O nome de usuário só tem a-z, 0-9, _ e ., então vai no nome do arquivo sem escapar.
+	arquivo := "sonora-" + x.Conta.NomeUsuario + "-" + x.ExportadoEm.Format("2006-01-02") + ".json"
+	c.Header("Content-Disposition", `attachment; filename="`+arquivo+`"`)
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, x)
+}
+
 type corpoAceites struct {
 	Aceites []Aceite `json:"aceites"`
 } //	@name	CorpoAceites

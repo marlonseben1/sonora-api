@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/marlonseben1/sonora-api/internal/catalogo"
+	"github.com/marlonseben1/sonora-api/internal/escutas"
 	"github.com/marlonseben1/sonora-api/internal/platform/ator"
 	"github.com/marlonseben1/sonora-api/internal/platform/validacao"
 )
@@ -37,23 +38,30 @@ type repositorio interface {
 	AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error
 	Favoritos(ctx context.Context, usuarioID uuid.UUID) ([]AlbumDoTop, error)
 	SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUID, albumIDs []uuid.UUID) error
+	AgendarExclusao(ctx context.Context, usuarioID uuid.UUID, apagarEm, agora time.Time) error
+	ApagarContasVencidas(ctx context.Context, agora time.Time) (int64, error)
 }
 
 type copiasDeAlbum interface {
 	Garantir(ctx context.Context, mbid string) (catalogo.AlbumCopiado, error)
 }
 
+type escutasDaConta interface {
+	TodasDe(ctx context.Context, usuarioID uuid.UUID) ([]escutas.Escuta, error)
+}
+
 // Service tem as regras da conta.
 type Service struct {
-	repo   repositorio
-	albuns copiasDeAlbum
-	agora  func() time.Time
+	repo    repositorio
+	albuns  copiasDeAlbum
+	escutas escutasDaConta
+	agora   func() time.Time
 }
 
 // NewService cria o Service. albuns copia do MusicBrainz os álbuns do top 4 que ainda não têm
-// cópia local.
-func NewService(repo repositorio, albuns copiasDeAlbum) *Service {
-	return &Service{repo: repo, albuns: albuns, agora: time.Now}
+// cópia local; escutas entra na exportação dos dados.
+func NewService(repo repositorio, albuns copiasDeAlbum, e escutasDaConta) *Service {
+	return &Service{repo: repo, albuns: albuns, escutas: e, agora: time.Now}
 }
 
 // EntrarComGoogle acha a conta da pessoa ou cria uma nova. Entrar numa conta com exclusão
@@ -221,16 +229,10 @@ func (s *Service) ConcluirPrimeiroAcesso(ctx context.Context, a ator.Ator, p Pri
 // campos enviados. O nome de usuário só troca 30 dias depois da última escolha (contando a do
 // primeiro acesso); mandar o mesmo nome de agora não conta como troca.
 func (s *Service) AlterarConta(ctx context.Context, a ator.Ator, alt AlteracaoConta) (Conta, error) {
-	u, ok, err := s.repo.BuscarPorID(ctx, a.UsuarioID)
+	// Nome de usuário e termos são escolhidos no primeiro acesso, não aqui.
+	u, err := s.contaComPerfil(ctx, a)
 	if err != nil {
 		return Conta{}, err
-	}
-	if !ok {
-		return Conta{}, errUsuarioNaoEncontrado
-	}
-	// Nome de usuário e termos são escolhidos no primeiro acesso, não aqui.
-	if u.PrimeiroAcessoPendente() {
-		return Conta{}, errPrimeiroAcessoPendente
 	}
 
 	agora := s.agora().UTC()
@@ -343,6 +345,85 @@ func (s *Service) SalvarFavoritos(ctx context.Context, a ator.Ator, n NovosFavor
 
 func albumFavorito(mbid uuid.UUID, titulo, credito string, ano *int) AlbumFavorito {
 	return AlbumFavorito{MBID: mbid, Titulo: titulo, Credito: credito, Ano: ano, CapaURL: catalogo.CapaURL(mbid)}
+}
+
+// ExcluirConta agenda a exclusão da conta de quem chamou para daqui a 7 dias e derruba todas
+// as sessões. A pessoa confirma digitando o próprio nome de usuário. Termos pendentes não
+// bloqueiam: excluir a conta é um direito que não depende de aceitar termos novos.
+func (s *Service) ExcluirConta(ctx context.Context, a ator.Ator, e ExclusaoConta) error {
+	u, err := s.contaComPerfil(ctx, a)
+	if err != nil {
+		return err
+	}
+	switch confirmacao := strings.TrimSpace(e.Confirmacao); {
+	case confirmacao == "":
+		return validacao.Erros{"confirmacao": "obrigatorio"}
+	case confirmacao != *u.NomeUsuario:
+		return validacao.Erros{"confirmacao": "confirmacaoIncorreta"}
+	}
+	agora := s.agora().UTC()
+	return s.repo.AgendarExclusao(ctx, u.ID, agora.Add(carenciaExclusao), agora)
+}
+
+// ApagarContasVencidas apaga de verdade as contas cuja carência acabou, com tudo o que é delas
+// (escutas, top 4, sessões, aceites). Roda na rotina de limpeza, sem ninguém chamando.
+func (s *Service) ApagarContasVencidas(ctx context.Context) (int64, error) {
+	return s.repo.ApagarContasVencidas(ctx, s.agora().UTC())
+}
+
+// Exportar junta tudo o que a Sonora guarda de quem chamou. Termos pendentes não bloqueiam,
+// como na exclusão.
+func (s *Service) Exportar(ctx context.Context, a ator.Ator) (Exportacao, error) {
+	u, err := s.contaComPerfil(ctx, a)
+	if err != nil {
+		return Exportacao{}, err
+	}
+	aceites, err := s.repo.Aceites(ctx, u.ID)
+	if err != nil {
+		return Exportacao{}, err
+	}
+	favoritos, err := s.FavoritosDe(ctx, u.ID)
+	if err != nil {
+		return Exportacao{}, err
+	}
+	todas, err := s.escutas.TodasDe(ctx, u.ID)
+	if err != nil {
+		return Exportacao{}, err
+	}
+
+	x := Exportacao{
+		ExportadoEm: s.agora().UTC(),
+		Conta: ContaExportada{
+			ID: u.ID, Email: u.Email, NomeExibicao: u.NomeExibicao, NomeUsuario: *u.NomeUsuario,
+			Bio: u.Bio, CriadoEm: u.CriadoEm.UTC(),
+		},
+		Aceites:   make([]AceiteExportado, 0, len(aceites)),
+		Favoritos: favoritos.Albuns,
+		Escutas:   todas,
+	}
+	if u.NomeUsuarioDefinidoEm != nil {
+		definidoEm := u.NomeUsuarioDefinidoEm.UTC()
+		x.Conta.NomeUsuarioDefinidoEm = &definidoEm
+	}
+	for _, ac := range aceites {
+		x.Aceites = append(x.Aceites, AceiteExportado{Documento: ac.Documento, Versao: ac.Versao, AceitoEm: ac.AceitoEm.UTC()})
+	}
+	return x, nil
+}
+
+// contaComPerfil acha a conta de quem chamou e exige o primeiro acesso concluído.
+func (s *Service) contaComPerfil(ctx context.Context, a ator.Ator) (Usuario, error) {
+	u, ok, err := s.repo.BuscarPorID(ctx, a.UsuarioID)
+	if err != nil {
+		return Usuario{}, err
+	}
+	if !ok {
+		return Usuario{}, errUsuarioNaoEncontrado
+	}
+	if u.PrimeiroAcessoPendente() {
+		return Usuario{}, errPrimeiroAcessoPendente
+	}
+	return u, nil
 }
 
 // validarNomeUsuario confere o formato e a lista de reservados (não se está em uso).
