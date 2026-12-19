@@ -423,6 +423,18 @@
               "$ref": "#/components/schemas/AlbumFavorito"
             },
             "type": "array"
+          },
+          "identidades": {
+            "items": {
+              "$ref": "#/components/schemas/IdentidadeExportada"
+            },
+            "type": "array"
+          },
+          "sessoes": {
+            "items": {
+              "$ref": "#/components/schemas/SessaoExportada"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -452,6 +464,27 @@
               "$ref": "#/components/schemas/AlbumFavorito"
             },
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "IdentidadeExportada": {
+        "properties": {
+          "criadoEm": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "provedor": {
+            "enum": [
+              "google"
+            ],
+            "type": "string"
+          },
+          "sub": {
+            "description": "Sub é o identificador da pessoa no provedor.",
+            "type": "string"
           }
         },
         "type": "object"
@@ -593,6 +626,37 @@
             "type": "string"
           },
           "expiraEm": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessaoExportada": {
+        "properties": {
+          "criadoEm": {
+            "type": "string"
+          },
+          "expiraEm": {
+            "type": "string"
+          },
+          "motivoRevogacao": {
+            "enum": [
+              "logout",
+              "sair_de_todos",
+              "reuso_detectado",
+              "exclusao"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "revogadaEm": {
+            "nullable": true,
+            "type": "string"
+          },
+          "ultimoUsoEm": {
+            "type": "string"
+          },
+          "userAgent": {
             "type": "string"
           }
         },
