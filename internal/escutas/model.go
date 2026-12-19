@@ -39,15 +39,15 @@ type NovaEscuta struct {
 	AlbumMbid  uuid.UUID `json:"albumMbid" swaggertype:"string" format:"uuid"`
 	OuvidaEm   *data     `json:"ouvidaEm" swaggertype:"string" format:"date" example:"2026-12-15"`
 	Nota       *int      `json:"nota" minimum:"1" maximum:"10"`
-	Comentario *string   `json:"comentario" extensions:"x-nullable"`
+	Comentario *string   `json:"comentario" extensions:"x-nullable" validate:"optional"`
 } //	@name	NovaEscuta
 
 // AlteracaoEscuta é o corpo da edição: só os campos presentes mudam. comentario null limpa o
 // comentário; ouvidaEm e nota não podem ficar vazios.
 type AlteracaoEscuta struct {
-	OuvidaEm   opcional[data]   `json:"ouvidaEm" swaggertype:"string" format:"date" example:"2026-12-15"`
-	Nota       opcional[int]    `json:"nota" swaggertype:"integer" minimum:"1" maximum:"10"`
-	Comentario opcional[string] `json:"comentario" swaggertype:"string" extensions:"x-nullable"`
+	OuvidaEm   opcional[data]   `json:"ouvidaEm" swaggertype:"string" format:"date" example:"2026-12-15" validate:"optional"`
+	Nota       opcional[int]    `json:"nota" swaggertype:"integer" minimum:"1" maximum:"10" validate:"optional"`
+	Comentario opcional[string] `json:"comentario" swaggertype:"string" extensions:"x-nullable" validate:"optional"`
 } //	@name	AlteracaoEscuta
 
 // PaginaEscutas é uma página do diário.

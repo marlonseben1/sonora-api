@@ -21,8 +21,9 @@ lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
 
 # Gera o contrato: swag v1 (Swagger 2.0) em tmp/, convertido para OpenAPI 3.0 em docs/swagger/.
+# --requiredByDefault: todo campo é obrigatório, menos os com omitempty ou validate:"optional".
 swagger:
-	go tool swag init -d ./cmd/api,./internal -g main.go -o tmp/swagger --outputTypes json
+	go tool swag init -d ./cmd/api,./internal -g main.go -o tmp/swagger --outputTypes json --requiredByDefault
 	go run ./cmd/openapi3
 
 migrate:

@@ -14,6 +14,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "documento",
+          "versao"
+        ],
         "type": "object"
       },
       "AceiteExportado": {
@@ -32,6 +36,11 @@
             "type": "string"
           }
         },
+        "required": [
+          "aceitoEm",
+          "documento",
+          "versao"
+        ],
         "type": "object"
       },
       "Album": {
@@ -83,6 +92,18 @@
             "type": "string"
           }
         },
+        "required": [
+          "ano",
+          "artistas",
+          "capaUrl",
+          "credito",
+          "dataLancamento",
+          "faixas",
+          "mbid",
+          "tipoPrimario",
+          "tiposSecundarios",
+          "titulo"
+        ],
         "type": "object"
       },
       "AlbumEscuta": {
@@ -105,6 +126,13 @@
             "type": "string"
           }
         },
+        "required": [
+          "ano",
+          "capaUrl",
+          "credito",
+          "mbid",
+          "titulo"
+        ],
         "type": "object"
       },
       "AlbumFavorito": {
@@ -127,6 +155,13 @@
             "type": "string"
           }
         },
+        "required": [
+          "ano",
+          "capaUrl",
+          "credito",
+          "mbid",
+          "titulo"
+        ],
         "type": "object"
       },
       "AlbumResumo": {
@@ -162,17 +197,29 @@
             "type": "string"
           }
         },
+        "required": [
+          "ano",
+          "capaUrl",
+          "credito",
+          "mbid",
+          "tipoPrimario",
+          "tiposSecundarios",
+          "titulo"
+        ],
         "type": "object"
       },
       "AlteracaoConta": {
         "properties": {
           "bio": {
+            "nullable": true,
             "type": "string"
           },
           "nomeExibicao": {
+            "nullable": true,
             "type": "string"
           },
           "nomeUsuario": {
+            "nullable": true,
             "type": "string"
           }
         },
@@ -207,6 +254,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "mbid",
+          "nome"
+        ],
         "type": "object"
       },
       "Conta": {
@@ -246,6 +297,16 @@
             "type": "array"
           }
         },
+        "required": [
+          "bio",
+          "email",
+          "id",
+          "nomeExibicao",
+          "nomeUsuario",
+          "nomeUsuarioTrocavelEm",
+          "primeiroAcessoPendente",
+          "termosPendentes"
+        ],
         "type": "object"
       },
       "ContaExportada": {
@@ -273,6 +334,15 @@
             "type": "string"
           }
         },
+        "required": [
+          "bio",
+          "criadoEm",
+          "email",
+          "id",
+          "nomeExibicao",
+          "nomeUsuario",
+          "nomeUsuarioDefinidoEm"
+        ],
         "type": "object"
       },
       "CorpoAceites": {
@@ -284,6 +354,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "aceites"
+        ],
         "type": "object"
       },
       "Disponibilidade": {
@@ -301,6 +374,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "disponivel"
+        ],
         "type": "object"
       },
       "Erro": {
@@ -318,6 +394,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "codigo",
+          "mensagem"
+        ],
         "type": "object"
       },
       "Escuta": {
@@ -350,6 +430,15 @@
             "type": "string"
           }
         },
+        "required": [
+          "album",
+          "atualizadoEm",
+          "comentario",
+          "criadoEm",
+          "id",
+          "nota",
+          "ouvidaEm"
+        ],
         "type": "object"
       },
       "EscutasDoAlbum": {
@@ -366,6 +455,10 @@
             "type": "integer"
           }
         },
+        "required": [
+          "escutas",
+          "notaAtual"
+        ],
         "type": "object"
       },
       "Estatisticas": {
@@ -387,6 +480,11 @@
             "type": "integer"
           }
         },
+        "required": [
+          "distribuicao",
+          "media",
+          "totalEscutas"
+        ],
         "type": "object"
       },
       "ExclusaoConta": {
@@ -396,6 +494,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "confirmacao"
+        ],
         "type": "object"
       },
       "Exportacao": {
@@ -437,6 +538,15 @@
             "type": "array"
           }
         },
+        "required": [
+          "aceites",
+          "conta",
+          "escutas",
+          "exportadoEm",
+          "favoritos",
+          "identidades",
+          "sessoes"
+        ],
         "type": "object"
       },
       "Faixa": {
@@ -455,6 +565,12 @@
             "type": "string"
           }
         },
+        "required": [
+          "disco",
+          "duracaoMs",
+          "posicao",
+          "titulo"
+        ],
         "type": "object"
       },
       "Favoritos": {
@@ -466,6 +582,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "albuns"
+        ],
         "type": "object"
       },
       "IdentidadeExportada": {
@@ -487,6 +606,12 @@
             "type": "string"
           }
         },
+        "required": [
+          "criadoEm",
+          "email",
+          "provedor",
+          "sub"
+        ],
         "type": "object"
       },
       "NovaEscuta": {
@@ -510,6 +635,11 @@
             "type": "string"
           }
         },
+        "required": [
+          "albumMbid",
+          "nota",
+          "ouvidaEm"
+        ],
         "type": "object"
       },
       "NovosFavoritos": {
@@ -522,6 +652,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "albuns"
+        ],
         "type": "object"
       },
       "PaginaBusca": {
@@ -539,6 +672,11 @@
             "type": "boolean"
           }
         },
+        "required": [
+          "itens",
+          "pagina",
+          "temMais"
+        ],
         "type": "object"
       },
       "PaginaEscutas": {
@@ -555,6 +693,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "itens",
+          "proximoCursor"
+        ],
         "type": "object"
       },
       "Perfil": {
@@ -589,6 +731,15 @@
             "type": "string"
           }
         },
+        "required": [
+          "bio",
+          "ehVoce",
+          "escutasRecentes",
+          "estatisticas",
+          "favoritos",
+          "nomeExibicao",
+          "nomeUsuario"
+        ],
         "type": "object"
       },
       "PrimeiroAcesso": {
@@ -610,6 +761,12 @@
             "type": "string"
           }
         },
+        "required": [
+          "aceites",
+          "declaroIdadeMinima",
+          "nomeExibicao",
+          "nomeUsuario"
+        ],
         "type": "object"
       },
       "RespostaErro": {
@@ -618,6 +775,9 @@
             "$ref": "#/components/schemas/Erro"
           }
         },
+        "required": [
+          "erro"
+        ],
         "type": "object"
       },
       "RespostaRenovar": {
@@ -629,6 +789,10 @@
             "type": "string"
           }
         },
+        "required": [
+          "accessToken",
+          "expiraEm"
+        ],
         "type": "object"
       },
       "SessaoExportada": {
@@ -660,6 +824,14 @@
             "type": "string"
           }
         },
+        "required": [
+          "criadoEm",
+          "expiraEm",
+          "motivoRevogacao",
+          "revogadaEm",
+          "ultimoUsoEm",
+          "userAgent"
+        ],
         "type": "object"
       }
     },

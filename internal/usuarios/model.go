@@ -110,9 +110,9 @@ type PrimeiroAcesso struct {
 // AlteracaoConta é o corpo da edição do perfil: só os campos enviados mudam (null conta como
 // não enviado). bio vazia limpa a bio.
 type AlteracaoConta struct {
-	NomeExibicao *string `json:"nomeExibicao"`
-	NomeUsuario  *string `json:"nomeUsuario"`
-	Bio          *string `json:"bio"`
+	NomeExibicao *string `json:"nomeExibicao" validate:"optional" extensions:"x-nullable"`
+	NomeUsuario  *string `json:"nomeUsuario" validate:"optional" extensions:"x-nullable"`
+	Bio          *string `json:"bio" validate:"optional" extensions:"x-nullable"`
 } //	@name	AlteracaoConta
 
 // mudancaConta são as colunas que a edição do perfil grava; nil quer dizer "não mexe".
