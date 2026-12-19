@@ -72,6 +72,41 @@ func (h *Handler) detalhe(c *gin.Context) {
 	c.JSON(http.StatusOK, d)
 }
 
+// capa
+//
+//	@Summary		Capa guardada do álbum
+//	@Description	Imagem JPEG da capa que a API guardou do Cover Art Archive, em 250 ou 500 px. O endereço vem pronto na capaUrl dos álbuns (a de 500 troca o tamanho no caminho); o ?v= muda quando a capa muda, então a resposta pode ficar em cache para sempre. Como exige o token, o site baixa a imagem com fetch e mostra como blob.
+//	@Tags			albuns
+//	@Security		Bearer
+//	@Produce		image/jpeg
+//	@Param			mbid	path		string	true	"MBID do release group"	format(uuid)
+//	@Param			tamanho	path		string	true	"Tamanho em px"	Enums(250, 500)
+//	@Param			v		query		string	false	"Versão da capa (só para o cache do navegador)"
+//	@Success		200		{file}		binary
+//	@Failure		401		{object}	httpx.RespostaErro	"naoAutenticado"
+//	@Failure		403		{object}	httpx.RespostaErro	"primeiroAcessoPendente ou termosPendentes"
+//	@Failure		404		{object}	httpx.RespostaErro	"capaNaoEncontrada"
+//	@Failure		429		{object}	httpx.RespostaErro	"limiteRequisicoes"
+//	@Router			/albuns/{mbid}/capa/{tamanho} [get]
+func (h *Handler) capa(c *gin.Context) {
+	f, err := h.svc.AbrirCapa(c.Param("mbid"), c.Param("tamanho"))
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		h.responderErro(c, err)
+		return
+	}
+	c.Header("Content-Type", "image/jpeg")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, max-age=31536000")
+	// ServeContent responde 304 ao If-Modified-Since e atende Range.
+	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), f)
+}
+
 func (h *Handler) responderErro(c *gin.Context, err error) {
 	var campos validacao.Erros
 	switch {
@@ -81,6 +116,11 @@ func (h *Handler) responderErro(c *gin.Context, err error) {
 		httpx.AbortarComErro(c, http.StatusNotFound, httpx.Erro{
 			Codigo:   "albumNaoEncontrado",
 			Mensagem: "Álbum não encontrado.",
+		})
+	case errors.Is(err, ErrCapaNaoEncontrada):
+		httpx.AbortarComErro(c, http.StatusNotFound, httpx.Erro{
+			Codigo:   "capaNaoEncontrada",
+			Mensagem: "Capa não encontrada.",
 		})
 	case errors.Is(err, ErrCatalogoIndisponivel):
 		// Fica no log para dar para notar um bloqueio do lado do MusicBrainz.

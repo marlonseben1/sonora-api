@@ -21,7 +21,8 @@ func NewRepository(db *gorm.DB) *Repository {
 // selecaoComAlbum lê a escuta com o resumo do álbum; quem usa completa com WHERE e ORDER BY.
 const selecaoComAlbum = `
 	SELECT e.id, e.ouvida_em, e.nota, e.comentario, e.criado_em, e.atualizado_em,
-		a.mbid AS album_mbid, a.titulo AS album_titulo, a.credito AS album_credito, a.ano AS album_ano
+		a.mbid AS album_mbid, a.titulo AS album_titulo, a.credito AS album_credito, a.ano AS album_ano,
+		a.tem_capa AS album_tem_capa, a.capa_versao AS album_capa_versao
 	FROM escutas e
 	JOIN albuns a ON a.id = e.album_id`
 

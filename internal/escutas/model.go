@@ -126,6 +126,9 @@ type Registro struct {
 	AlbumTitulo  string    `gorm:"column:album_titulo"`
 	AlbumCredito string    `gorm:"column:album_credito"`
 	AlbumAno     *int      `gorm:"column:album_ano"`
+
+	AlbumTemCapa    *bool      `gorm:"column:album_tem_capa"`
+	AlbumCapaVersao *time.Time `gorm:"column:album_capa_versao"`
 }
 
 // data é um dia no formato "2026-12-15", sem hora nem fuso. Data em outro formato faz a

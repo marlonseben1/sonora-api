@@ -1,5 +1,6 @@
 /bin/
 /tmp/
+/dados/
 *.exe
 *.test
 *.out

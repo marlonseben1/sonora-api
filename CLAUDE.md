@@ -9,7 +9,7 @@ registra os álbuns que escutou com nota de meia em meia estrela e comentário, 
 tudo num diário. Perfis são vistos só por quem está logado. O site React (PWA) fica no repositório
 separado `sonora-web`; um app Flutter vem depois.
 
-Estado: scaffold, **login com Google + sessão**, **primeiro acesso**, **editar perfil**, **top 4**, **catálogo** (busca e detalhe de álbum pelo MusicBrainz, sem capas guardadas), **escutas** (registrar, editar, excluir, diário e minhas escutas do álbum), **perfis** (perfil público com estatísticas e o diário da pessoa) e **exclusão de conta e exportação de dados** (com a rotina de limpeza numa goroutine) implementados (`internal/auth`, `internal/usuarios`, `internal/catalogo`, `internal/escutas`, `internal/perfis`); capas guardadas ainda não. O planejamento está em `docs/`.
+Estado: scaffold, **login com Google + sessão**, **primeiro acesso**, **editar perfil**, **top 4**, **catálogo** (busca e detalhe de álbum pelo MusicBrainz), **escutas** (registrar, editar, excluir, diário e minhas escutas do álbum), **perfis** (perfil público com estatísticas e o diário da pessoa), **exclusão de conta e exportação de dados** (com a rotina de limpeza numa goroutine) e **capas guardadas** (fila de download do Cover Art Archive numa goroutine, servidas pela API) implementados (`internal/auth`, `internal/usuarios`, `internal/catalogo`, `internal/escutas`, `internal/perfis`). O planejamento está em `docs/`.
 
 ## Documentação (leia antes de mexer)
 
@@ -45,7 +45,7 @@ Nenhum subagent pode commitar, dar push, resetar ou mergear. Podem criar branch.
 ```
 cmd/api/main.go                 servidor e subcomandos "migrate" e "health"
 cmd/openapi3/                   converte o Swagger 2.0 do swag em OpenAPI 3.0
-internal/platform/              config, database, httpx, token, ator, validacao, musicbrainz (sem regra de negócio)
+internal/platform/              config, database, httpx, token, ator, validacao, musicbrainz, coverart (sem regra de negócio)
 internal/<dominio>/             routes → handler → service → repository → model
 db/migrations/                  goose (.sql embutido no binário)
 docs/swagger/openapi.json       contrato gerado por make swagger (não editar à mão)

@@ -301,7 +301,7 @@ func (s *Service) FavoritosDe(ctx context.Context, usuarioID uuid.UUID) (Favorit
 	}
 	f := Favoritos{Albuns: make([]AlbumFavorito, 0, len(albuns))}
 	for _, al := range albuns {
-		f.Albuns = append(f.Albuns, albumFavorito(al.MBID, al.Titulo, al.Credito, al.Ano))
+		f.Albuns = append(f.Albuns, albumFavorito(al))
 	}
 	return f, nil
 }
@@ -337,7 +337,10 @@ func (s *Service) SalvarFavoritos(ctx context.Context, a ator.Ator, n NovosFavor
 			return Favoritos{}, validacao.Erros{"albuns": "favoritoRepetido"}
 		}
 		ids = append(ids, al.ID)
-		f.Albuns = append(f.Albuns, albumFavorito(al.MBID, al.Titulo, al.Credito, al.Ano))
+		f.Albuns = append(f.Albuns, albumFavorito(AlbumDoTop{
+			MBID: al.MBID, Titulo: al.Titulo, Credito: al.Credito, Ano: al.Ano,
+			TemCapa: al.TemCapa, CapaVersao: al.CapaVersao,
+		}))
 	}
 	if err := s.repo.SubstituirFavoritos(ctx, a.UsuarioID, ids); err != nil {
 		return Favoritos{}, err
@@ -345,8 +348,11 @@ func (s *Service) SalvarFavoritos(ctx context.Context, a ator.Ator, n NovosFavor
 	return f, nil
 }
 
-func albumFavorito(mbid uuid.UUID, titulo, credito string, ano *int) AlbumFavorito {
-	return AlbumFavorito{MBID: mbid, Titulo: titulo, Credito: credito, Ano: ano, CapaURL: catalogo.CapaURL(mbid)}
+func albumFavorito(a AlbumDoTop) AlbumFavorito {
+	return AlbumFavorito{
+		MBID: a.MBID, Titulo: a.Titulo, Credito: a.Credito, Ano: a.Ano,
+		CapaURL: catalogo.CapaURL(a.MBID, a.TemCapa, a.CapaVersao),
+	}
 }
 
 // ExcluirConta agenda a exclusão da conta de quem chamou para daqui a 7 dias e derruba todas

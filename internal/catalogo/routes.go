@@ -13,4 +13,7 @@ func Rotas(v1 *gin.RouterGroup, h *Handler, autenticar, exigirCadastro gin.Handl
 	g := v1.Group("/albuns", autenticar)
 	g.GET("/busca", httpx.LimitarPorUsuario(30), exigirCadastro, h.buscar)
 	g.GET("/:mbid", httpx.LimitarPorUsuario(60), exigirCadastro, h.detalhe)
+	// Limite alto: uma tela de diário pede várias capas, e o cache do navegador absorve as
+	// repetidas.
+	g.GET("/:mbid/capa/:tamanho", httpx.LimitarPorUsuario(600), exigirCadastro, h.capa)
 }

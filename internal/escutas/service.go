@@ -117,6 +117,9 @@ func (s *Service) Registrar(ctx context.Context, a ator.Ator, n NovaEscuta) (Esc
 		AlbumTitulo:  album.Titulo,
 		AlbumCredito: album.Credito,
 		AlbumAno:     album.Ano,
+
+		AlbumTemCapa:    album.TemCapa,
+		AlbumCapaVersao: album.CapaVersao,
 	}), nil
 }
 
@@ -355,7 +358,7 @@ func escutaDe(l Registro) Escuta {
 			Titulo:  l.AlbumTitulo,
 			Credito: l.AlbumCredito,
 			Ano:     l.AlbumAno,
-			CapaURL: catalogo.CapaURL(l.AlbumMBID),
+			CapaURL: catalogo.CapaURL(l.AlbumMBID, l.AlbumTemCapa, l.AlbumCapaVersao),
 		},
 		OuvidaEm:     l.OuvidaEm.Format(formatoData),
 		Nota:         l.Nota,

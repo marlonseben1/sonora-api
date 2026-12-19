@@ -36,6 +36,10 @@ type Config struct {
 	// MusicBrainzContato vai no User-Agent das chamadas ao MusicBrainz (e-mail ou URL), para
 	// eles saberem a quem avisar se a Sonora sair das regras de uso.
 	MusicBrainzContato string
+
+	// CapasDir é a pasta onde ficam as capas guardadas dos álbuns (um volume do container em
+	// produção, fora do backup, porque dá para baixar de novo).
+	CapasDir string
 }
 
 // Load lê a config do servidor. Fora de produção, carrega antes o arquivo .env, se existir.
@@ -82,6 +86,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.MusicBrainzContato, err = exigirEnv("MUSICBRAINZ_CONTATO"); err != nil {
+		return Config{}, err
+	}
+	if cfg.CapasDir, err = exigirEnv("CAPAS_DIR"); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
