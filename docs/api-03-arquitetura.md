@@ -81,6 +81,7 @@ sonora-api/
 │   ├── compose.yaml              # Postgres de dev (e depois o de produção)
 │   └── postgres-init/            # cria sonora_owner, sonora_app e o banco no primeiro boot
 ├── docs/                         # estes documentos
+├── .github/workflows/ci.yml      # CI de todo PR
 ├── Dockerfile                    # multi-stage
 ├── Makefile                      # make db, dev, test, lint, swagger, migrate
 ├── go.mod
@@ -237,7 +238,7 @@ O plano do site (stack, estrutura, PWA e Docker) fica no próprio repo: `sonora-
 - **Dev**: `docker compose` só com o Postgres; API com `air` (recompila ao salvar); site com `pnpm dev`.
 - **Ambientes**: `dev` (sua máquina) e `prod`. Staging só se precisar.
 - **Hospedagem**: **NAS + Cloudflare Tunnel**: dois containers (API e site) + Postgres, HTTPS pelo Cloudflare, backup diário do banco. A API tem um volume para as capas, fora do backup porque elas podem ser baixadas de novo.
-- **Git**: GitHub, `main` + branch por issue (`<nº da issue>/<descricao-kebab>`) + PR. CI em todo PR.
+- **Git**: GitHub, `main` + branch por issue (`<nº da issue>/<descricao-kebab>`) + PR. CI (`.github/workflows/ci.yml`, GitHub Actions) em todo PR para a `main` e em push na `main`: gofmt, `go vet`, `go mod tidy -diff`, `make lint`, testes com `-race`, contrato em dia (`make swagger` sem diferença no `openapi.json`) e build da imagem Docker, sem publicar. As actions ficam fixadas pelo SHA do commit.
 
 ## 5. Segurança — resumo por camada
 
