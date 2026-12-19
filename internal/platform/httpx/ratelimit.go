@@ -17,16 +17,24 @@ const codigoLimiteRequisicoes = "limiteRequisicoes"
 // erro acima disso. Cada chamada cria um limite próprio: rotas que usam o mesmo middleware
 // dividem o mesmo limite.
 func LimitarPorIP(porMinuto int) gin.HandlerFunc {
-	return limitar(porMinuto, func(c *gin.Context) string { return c.ClientIP() })
+	return limitar(porMinuto, time.Minute, func(c *gin.Context) string { return c.ClientIP() })
 }
 
 // LimitarPorUsuario é o LimitarPorIP contado por pessoa logada. Vai depois do Autenticar.
 func LimitarPorUsuario(porMinuto int) gin.HandlerFunc {
-	return limitar(porMinuto, func(c *gin.Context) string { return AtorDe(c).UsuarioID.String() })
+	return limitar(porMinuto, time.Minute, usuarioDe)
 }
 
-func limitar(porMinuto int, chave func(*gin.Context) string) gin.HandlerFunc {
-	esperaDe := novoLimitePorChave(porMinuto)
+// LimitarPorUsuarioPorDia é o LimitarPorUsuario para rotas caras e raras (a exportação de
+// dados). Como os outros, fica em memória: reiniciar a API zera a contagem.
+func LimitarPorUsuarioPorDia(porDia int) gin.HandlerFunc {
+	return limitar(porDia, 24*time.Hour, usuarioDe)
+}
+
+func usuarioDe(c *gin.Context) string { return AtorDe(c).UsuarioID.String() }
+
+func limitar(quantidade int, periodo time.Duration, chave func(*gin.Context) string) gin.HandlerFunc {
+	esperaDe := novoLimitePorChave(quantidade, periodo)
 	return func(c *gin.Context) {
 		if espera := esperaDe(chave(c)); espera > 0 {
 			c.Header("Retry-After", strconv.Itoa(int(math.Ceil(espera.Seconds()))))
@@ -44,7 +52,7 @@ func limitar(porMinuto int, chave func(*gin.Context) string) gin.HandlerFunc {
 // login com Google): em vez de um JSON cru na tela, redireciona para destino com
 // ?erro=limiteRequisicoes.
 func LimitarNavegacaoPorIP(porMinuto int, destino string) gin.HandlerFunc {
-	esperaDe := novoLimitePorChave(porMinuto)
+	esperaDe := novoLimitePorChave(porMinuto, time.Minute)
 	return func(c *gin.Context) {
 		if esperaDe(c.ClientIP()) > 0 {
 			c.Header("Cache-Control", "no-store")
@@ -57,9 +65,9 @@ func LimitarNavegacaoPorIP(porMinuto int, destino string) gin.HandlerFunc {
 }
 
 // novoLimitePorChave guarda um balde por chave (IP ou usuário), em memória (só funciona com
-// uma instância da API). A função devolvida conta uma request da chave e diz quanto falta
-// esperar; zero é "pode passar".
-func novoLimitePorChave(porMinuto int) func(chave string) time.Duration {
+// uma instância da API), com quantidade fichas que voltam ao longo do periodo. A função
+// devolvida conta uma request da chave e diz quanto falta esperar; zero é "pode passar".
+func novoLimitePorChave(quantidade int, periodo time.Duration) func(chave string) time.Duration {
 	var (
 		mu            sync.Mutex
 		porChave      = map[string]*limite{}
@@ -75,7 +83,7 @@ func novoLimitePorChave(porMinuto int) func(chave string) time.Duration {
 		// para o mapa não crescer para sempre. Sem goroutine: a limpeza roda numa request.
 		if agora.Sub(ultimaLimpeza) > time.Minute {
 			for k, l := range porChave {
-				if agora.Sub(l.vistoEm) > time.Minute {
+				if agora.Sub(l.vistoEm) > periodo {
 					delete(porChave, k)
 				}
 			}
@@ -84,7 +92,7 @@ func novoLimitePorChave(porMinuto int) func(chave string) time.Duration {
 
 		l, ok := porChave[chave]
 		if !ok {
-			l = &limite{limitador: rate.NewLimiter(rate.Every(time.Minute/time.Duration(porMinuto)), porMinuto)}
+			l = &limite{limitador: rate.NewLimiter(rate.Every(periodo/time.Duration(quantidade)), quantidade)}
 			porChave[chave] = l
 		}
 		l.vistoEm = agora

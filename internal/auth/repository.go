@@ -111,3 +111,13 @@ func (r *Repository) RevogarSessoesDoUsuario(ctx context.Context, usuarioID uuid
 	}
 	return nil
 }
+
+// ApagarSessoesExpiradasAntesDe apaga as sessões que expiraram antes de limite. O ON DELETE
+// CASCADE leva os refresh delas.
+func (r *Repository) ApagarSessoesExpiradasAntesDe(ctx context.Context, limite time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Where("expira_em < ?", limite).Delete(&Sessao{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("apagar sessões expiradas: %w", res.Error)
+	}
+	return res.RowsAffected, nil
+}

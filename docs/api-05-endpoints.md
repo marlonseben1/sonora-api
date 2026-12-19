@@ -5,7 +5,7 @@
 ## 1. Como ler
 
 - **Quem**: `público` (sem login: só sistema e o início do login), `cookie` (só o cookie de refresh, rotas de `/v1/auth`), `logado` (`Authorization: Bearer <access token>`), `dono` (logado **e** dono do recurso; conferido no service).
-- Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso e `POST /v1/auth/sair-de-todos` (derrubar as próprias sessões nunca fica bloqueado). Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
+- Toda rota `logado` exige primeiro acesso concluído e termos aceitos, **menos** as de `/v1/minha-conta` que servem para concluir isso, `POST /v1/auth/sair-de-todos` (derrubar as próprias sessões nunca fica bloqueado) e excluir a conta e exportar os dados (direitos da LGPD que não dependem de aceitar termos novos; essas duas exigem só o primeiro acesso). Sem isso: `403 primeiroAcessoPendente` ou `403 termosPendentes`.
 - JSON em `camelCase` PT-BR; datas com hora em RFC 3339 UTC; `ouvidaEm` em `AAAA-MM-DD`; nota de 1 a 10.
 - Álbum sempre identificado pelo **MBID** do release group.
 - Erros no envelope do projeto de referência: `{ "erro": { "codigo", "mensagem", "campos" } }` (seção 9).
@@ -52,8 +52,8 @@ Falhas no retorno do Google (o site lê o `?erro=` em `/entrar`):
 | GET | `/v1/minha-conta/favoritos` | logado | `{ albuns: [{ mbid, titulo, credito, ano, capaUrl }] }`: o top 4 em ordem, o primeiro é o 1º lugar. Sem buracos: com menos de 4, as últimas posições estão vazias | PERF-03 |
 | PUT | `/v1/minha-conta/favoritos` | logado | `{ albuns: [mbid, …] }` com até 4, em ordem. Substitui o top 4 inteiro; lista vazia limpa. Tirar um álbum do meio faz os de baixo subirem. Copia do catálogo os álbuns que faltarem e devolve o top 4 salvo, como o `GET`. `422` com `albuns`: `obrigatorio` (sem a lista), `favoritosDemais`, `favoritoRepetido` (também quando dois MBIDs caem na mesma cópia do álbum). Álbum que não existe → `404 albumNaoEncontrado`; MusicBrainz fora → `503 catalogoIndisponivel`, e o top 4 de antes fica | PERF-03 |
 | GET | `/v1/minha-conta/escutas?cursor=&limite=` | logado | Meu diário (mais recente primeiro) | ESC-04 |
-| GET | `/v1/minha-conta/exportacao` | logado | Baixa um JSON com conta, aceites, escutas e top 4 | AUTH-07 |
-| DELETE | `/v1/minha-conta` | logado | `{ confirmacao: "<nomeUsuario>" }`. Agenda a exclusão em 7 dias e revoga as sessões | AUTH-06 |
+| GET | `/v1/minha-conta/exportacao` | logado | Baixa um JSON com conta (inclusive o e-mail), aceites, escutas e top 4: `{ exportadoEm, conta, aceites, favoritos, escutas }`, com `Content-Disposition: attachment` e o arquivo `sonora-<nomeUsuario>-<AAAA-MM-DD>.json`. Primeiro acesso pendente → `403`; termos pendentes não bloqueiam. 5/dia por usuário | AUTH-07 |
+| DELETE | `/v1/minha-conta` | logado | `{ confirmacao: "<nomeUsuario>" }` (espaços das pontas ignorados). Agenda a exclusão em 7 dias e revoga as sessões; `204`. Confirmação vazia ou diferente → `422` com `confirmacao`: `obrigatorio` ou `confirmacaoIncorreta`. Primeiro acesso pendente → `403`; termos pendentes não bloqueiam. Depois do pedido, o access token que sobrou dá `401` em todas as rotas que leem a conta, até a pessoa entrar de novo (o que cancela a exclusão) | AUTH-06 |
 
 ## 5. Catálogo (`/v1/albuns`)
 
@@ -166,7 +166,7 @@ Regras das escutas:
 | `/v1/albuns/{mbid}` | 60/min por usuário |
 | Escritas (`POST`/`PATCH`/`PUT`/`DELETE`) | 60/min por usuário |
 | `/v1/perfis/*` | 120/min por usuário |
-| `/v1/minha-conta/exportacao` | 5/dia por usuário |
+| `/v1/minha-conta/exportacao` | 5/dia por usuário: até 5 de uma vez, e depois volta uma a cada ~5 h (o mesmo balde dos limites por minuto) |
 | `/v1/albuns/{mbid}/capa/*` | 600/min por usuário (o cache do navegador e do service worker absorve a maior parte) |
 
 ## 11. Checklist de autorização (vira teste de service)

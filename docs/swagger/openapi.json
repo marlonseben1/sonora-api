@@ -16,6 +16,24 @@
         },
         "type": "object"
       },
+      "AceiteExportado": {
+        "properties": {
+          "aceitoEm": {
+            "type": "string"
+          },
+          "documento": {
+            "enum": [
+              "termos",
+              "privacidade"
+            ],
+            "type": "string"
+          },
+          "versao": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Album": {
         "properties": {
           "ano": {
@@ -230,6 +248,33 @@
         },
         "type": "object"
       },
+      "ContaExportada": {
+        "properties": {
+          "bio": {
+            "type": "string"
+          },
+          "criadoEm": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nomeExibicao": {
+            "type": "string"
+          },
+          "nomeUsuario": {
+            "type": "string"
+          },
+          "nomeUsuarioDefinidoEm": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "CorpoAceites": {
         "properties": {
           "aceites": {
@@ -340,6 +385,44 @@
           },
           "totalEscutas": {
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ExclusaoConta": {
+        "properties": {
+          "confirmacao": {
+            "description": "Confirmacao é o nome de usuário digitado de novo pela pessoa.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Exportacao": {
+        "properties": {
+          "aceites": {
+            "items": {
+              "$ref": "#/components/schemas/AceiteExportado"
+            },
+            "type": "array"
+          },
+          "conta": {
+            "$ref": "#/components/schemas/ContaExportada"
+          },
+          "escutas": {
+            "items": {
+              "$ref": "#/components/schemas/Escuta"
+            },
+            "type": "array"
+          },
+          "exportadoEm": {
+            "type": "string"
+          },
+          "favoritos": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumFavorito"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -1242,6 +1325,85 @@
       }
     },
     "/minha-conta": {
+      "delete": {
+        "description": "Agenda a exclusão para daqui a 7 dias e derruba todas as sessões (o site volta para Entrar). Entrar de novo com o Google nesse tempo cancela a exclusão. Depois dos 7 dias, a conta e tudo o que é dela (escutas, top 4, aceites) são apagados de verdade. confirmacao é o nome de usuário digitado de novo. Termos pendentes não bloqueiam.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusaoConta"
+              }
+            }
+          },
+          "description": "Confirmação",
+          "required": true,
+          "x-originalParamName": "corpo"
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "requisicaoInvalida"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado (inclusive conta que já pediu a exclusão)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "validacao: confirmacao (obrigatorio, confirmacaoIncorreta)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Exclui a minha conta",
+        "tags": [
+          "minha-conta"
+        ]
+      },
       "get": {
         "description": "Dados da conta de quem chamou. Enquanto o primeiro acesso está pendente, traz nomeUsuarioSugerido para preencher o campo. termosPendentes lista as versões vigentes ainda não aceitas.",
         "responses": {
@@ -1516,6 +1678,70 @@
           }
         ],
         "summary": "Meu diário",
+        "tags": [
+          "minha-conta"
+        ]
+      }
+    },
+    "/minha-conta/exportacao": {
+      "get": {
+        "description": "Um arquivo JSON para baixar com a conta (inclusive o e-mail), os aceites dos termos, o top 4 e todas as escutas. Termos pendentes não bloqueiam. 5 por dia.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Exportacao"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment, com o arquivo sonora-\u003cnomeUsuario\u003e-\u003cAAAA-MM-DD\u003e.json",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "naoAutenticado"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "primeiroAcessoPendente"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaErro"
+                }
+              }
+            },
+            "description": "limiteRequisicoes"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ],
+        "summary": "Exporta os meus dados",
         "tags": [
           "minha-conta"
         ]

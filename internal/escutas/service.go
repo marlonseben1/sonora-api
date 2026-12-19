@@ -43,6 +43,7 @@ type repositorio interface {
 	Diario(ctx context.Context, usuarioID uuid.UUID, depoisDe *cursor, limite int) ([]Registro, error)
 	DoAlbum(ctx context.Context, usuarioID, albumMBID uuid.UUID) ([]Registro, error)
 	ContagemPorNota(ctx context.Context, usuarioID uuid.UUID) ([]ContagemNota, error)
+	Todas(ctx context.Context, usuarioID uuid.UUID) ([]Registro, error)
 }
 
 type copiasDeAlbum interface {
@@ -244,11 +245,25 @@ func (s *Service) Recentes(ctx context.Context, usuarioID uuid.UUID, n int) ([]E
 	if err != nil {
 		return nil, err
 	}
+	return escutasDe(linhas), nil
+}
+
+// TodasDe são todas as escutas de uma pessoa, na ordem do diário, para a exportação dos dados
+// dela. Como DiarioDe, não confere quem pode ver.
+func (s *Service) TodasDe(ctx context.Context, usuarioID uuid.UUID) ([]Escuta, error) {
+	linhas, err := s.repo.Todas(ctx, usuarioID)
+	if err != nil {
+		return nil, err
+	}
+	return escutasDe(linhas), nil
+}
+
+func escutasDe(linhas []Registro) []Escuta {
 	escutas := make([]Escuta, 0, len(linhas))
 	for _, l := range linhas {
 		escutas = append(escutas, escutaDe(l))
 	}
-	return escutas, nil
+	return escutas
 }
 
 // Estatisticas conta as escutas de uma pessoa por nota e tira a média. Como DiarioDe, não

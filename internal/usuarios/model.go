@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/marlonseben1/sonora-api/internal/escutas"
 )
 
 // Usuario é a conta de uma pessoa.
@@ -160,6 +162,44 @@ type AlbumDoTop struct {
 	Credito string    `gorm:"column:credito"`
 	Ano     *int      `gorm:"column:ano"`
 }
+
+// carenciaExclusao é quanto tempo a conta espera entre o pedido de exclusão e ser apagada de
+// verdade. Entrar de novo nesse tempo cancela a exclusão.
+const carenciaExclusao = 7 * 24 * time.Hour
+
+// ExclusaoConta é o corpo do pedido de exclusão da conta.
+type ExclusaoConta struct {
+	// Confirmacao é o nome de usuário digitado de novo pela pessoa.
+	Confirmacao string `json:"confirmacao"`
+} //	@name	ExclusaoConta
+
+// Exportacao é o que a Sonora guarda da pessoa: a conta, os aceites dos termos, o top 4 e
+// todas as escutas.
+type Exportacao struct {
+	ExportadoEm time.Time         `json:"exportadoEm"`
+	Conta       ContaExportada    `json:"conta"`
+	Aceites     []AceiteExportado `json:"aceites"`
+	Favoritos   []AlbumFavorito   `json:"favoritos"`
+	Escutas     []escutas.Escuta  `json:"escutas"`
+} //	@name	Exportacao
+
+// ContaExportada é a conta como vai na exportação, com o e-mail.
+type ContaExportada struct {
+	ID                    uuid.UUID  `json:"id"`
+	Email                 string     `json:"email"`
+	NomeExibicao          string     `json:"nomeExibicao"`
+	NomeUsuario           string     `json:"nomeUsuario"`
+	NomeUsuarioDefinidoEm *time.Time `json:"nomeUsuarioDefinidoEm" extensions:"x-nullable"`
+	Bio                   string     `json:"bio"`
+	CriadoEm              time.Time  `json:"criadoEm"`
+} //	@name	ContaExportada
+
+// AceiteExportado é um documento aceito, com a data do aceite.
+type AceiteExportado struct {
+	Documento string    `json:"documento" enums:"termos,privacidade"`
+	Versao    string    `json:"versao"`
+	AceitoEm  time.Time `json:"aceitoEm"`
+} //	@name	AceiteExportado
 
 // Disponibilidade diz se um nome de usuário pode ser escolhido e, se não, por quê.
 type Disponibilidade struct {

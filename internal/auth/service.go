@@ -24,6 +24,7 @@ type repositorio interface {
 	Rotacionar(ctx context.Context, antigoID uuid.UUID, novo TokenRefresh, expira time.Time) (bool, error)
 	RevogarSessao(ctx context.Context, sessaoID uuid.UUID, motivo string, agora time.Time) error
 	RevogarSessoesDoUsuario(ctx context.Context, usuarioID uuid.UUID, motivo string, agora time.Time) error
+	ApagarSessoesExpiradasAntesDe(ctx context.Context, limite time.Time) (int64, error)
 }
 
 type provedor interface {
@@ -207,6 +208,12 @@ func (s *Service) Sair(ctx context.Context, refresh string) error {
 // SairDeTodos revoga todas as sessões de quem chamou, inclusive a atual.
 func (s *Service) SairDeTodos(ctx context.Context, a ator.Ator) error {
 	return s.repo.RevogarSessoesDoUsuario(ctx, a.UsuarioID, motivoSairDeTodos, s.agora().UTC())
+}
+
+// ApagarSessoesExpiradas apaga as sessões (e os refresh delas) que expiraram há mais de 30
+// dias. Roda na rotina de limpeza, sem ninguém chamando.
+func (s *Service) ApagarSessoesExpiradas(ctx context.Context) (int64, error) {
+	return s.repo.ApagarSessoesExpiradasAntesDe(ctx, s.agora().UTC().Add(-guardaSessaoExpirada))
 }
 
 // novoRefresh gera um refresh opaco. O texto vai para o cookie; o banco guarda só o hash.

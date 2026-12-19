@@ -137,6 +137,10 @@ func (r *repoFalso) ContagemPorNota(_ context.Context, usuarioID uuid.UUID) ([]C
 	return contagens, nil
 }
 
+func (r *repoFalso) Todas(_ context.Context, usuarioID uuid.UUID) ([]Registro, error) {
+	return r.ordenadas(usuarioID, func(*escutaFalsa) bool { return true }), nil
+}
+
 func (r *repoFalso) DoAlbum(_ context.Context, usuarioID, albumMBID uuid.UUID) ([]Registro, error) {
 	return r.ordenadas(usuarioID, func(e *escutaFalsa) bool { return e.album.MBID == albumMBID }), nil
 }
@@ -555,5 +559,21 @@ func TestRecentesEDiarioDe(t *testing.T) {
 	p, err := s.DiarioDe(t.Context(), bia.UsuarioID, "", "")
 	if err != nil || len(p.Itens) != 1 || p.Itens[0].Album.Titulo != "Abbey Road" {
 		t.Fatalf("diário da bia: %+v, erro = %v", p, err)
+	}
+}
+
+func TestTodasDe(t *testing.T) {
+	s, _, _ := novoServiceTeste()
+	for i := range 25 {
+		registrar(t, s, ana, clube, time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC).Format(formatoData), 6)
+	}
+	registrar(t, s, bia, abbey, "2026-12-01", 2)
+
+	todas, err := s.TodasDe(t.Context(), ana.UsuarioID)
+	if err != nil || len(todas) != 25 || todas[0].OuvidaEm != "2026-01-25" || todas[24].OuvidaEm != "2026-01-01" {
+		t.Fatalf("todas: %d, erro = %v", len(todas), err)
+	}
+	if todas, _ = s.TodasDe(t.Context(), uuid.New()); todas == nil || len(todas) != 0 {
+		t.Errorf("sem escutas deveria vir lista vazia, veio %#v", todas)
 	}
 }
