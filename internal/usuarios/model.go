@@ -173,15 +173,38 @@ type ExclusaoConta struct {
 	Confirmacao string `json:"confirmacao"`
 } //	@name	ExclusaoConta
 
-// Exportacao é o que a Sonora guarda da pessoa: a conta, os aceites dos termos, o top 4 e
-// todas as escutas.
+// Exportacao é tudo o que a Sonora guarda da pessoa: a conta, como ela entra (o login com o
+// Google e os aparelhos), os aceites dos termos, o top 4 e todas as escutas. Só os segredos de
+// sessão (o hash dos refresh) ficam de fora.
 type Exportacao struct {
-	ExportadoEm time.Time         `json:"exportadoEm"`
-	Conta       ContaExportada    `json:"conta"`
-	Aceites     []AceiteExportado `json:"aceites"`
-	Favoritos   []AlbumFavorito   `json:"favoritos"`
-	Escutas     []escutas.Escuta  `json:"escutas"`
+	ExportadoEm time.Time             `json:"exportadoEm"`
+	Conta       ContaExportada        `json:"conta"`
+	Identidades []IdentidadeExportada `json:"identidades"`
+	Sessoes     []SessaoExportada     `json:"sessoes"`
+	Aceites     []AceiteExportado     `json:"aceites"`
+	Favoritos   []AlbumFavorito       `json:"favoritos"`
+	Escutas     []escutas.Escuta      `json:"escutas"`
 } //	@name	Exportacao
+
+// IdentidadeExportada é um login externo ligado à conta.
+type IdentidadeExportada struct {
+	Provedor string `json:"provedor" enums:"google"`
+	// Sub é o identificador da pessoa no provedor.
+	Sub      string    `json:"sub"`
+	Email    string    `json:"email"`
+	CriadoEm time.Time `json:"criadoEm"`
+} //	@name	IdentidadeExportada
+
+// SessaoExportada é um aparelho em que a pessoa entrou, como o banco guarda (inclusive as
+// revogadas e as expiradas que a limpeza ainda não apagou).
+type SessaoExportada struct {
+	UserAgent       string     `json:"userAgent" gorm:"column:user_agent"`
+	CriadoEm        time.Time  `json:"criadoEm" gorm:"column:criado_em"`
+	UltimoUsoEm     time.Time  `json:"ultimoUsoEm" gorm:"column:ultimo_uso_em"`
+	ExpiraEm        time.Time  `json:"expiraEm" gorm:"column:expira_em"`
+	RevogadaEm      *time.Time `json:"revogadaEm" gorm:"column:revogada_em" extensions:"x-nullable"`
+	MotivoRevogacao *string    `json:"motivoRevogacao" gorm:"column:motivo_revogacao" extensions:"x-nullable" enums:"logout,sair_de_todos,reuso_detectado,exclusao"`
+} //	@name	SessaoExportada
 
 // ContaExportada é a conta como vai na exportação, com o e-mail.
 type ContaExportada struct {

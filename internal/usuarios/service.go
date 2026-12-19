@@ -38,6 +38,8 @@ type repositorio interface {
 	AlterarConta(ctx context.Context, usuarioID uuid.UUID, m mudancaConta, agora time.Time) error
 	Favoritos(ctx context.Context, usuarioID uuid.UUID) ([]AlbumDoTop, error)
 	SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUID, albumIDs []uuid.UUID) error
+	Identidades(ctx context.Context, usuarioID uuid.UUID) ([]Identidade, error)
+	Sessoes(ctx context.Context, usuarioID uuid.UUID) ([]SessaoExportada, error)
 	AgendarExclusao(ctx context.Context, usuarioID uuid.UUID, apagarEm, agora time.Time) error
 	ApagarContasVencidas(ctx context.Context, agora time.Time) (int64, error)
 }
@@ -371,10 +373,18 @@ func (s *Service) ApagarContasVencidas(ctx context.Context) (int64, error) {
 	return s.repo.ApagarContasVencidas(ctx, s.agora().UTC())
 }
 
-// Exportar junta tudo o que a Sonora guarda de quem chamou. Termos pendentes não bloqueiam,
-// como na exclusão.
+// Exportar junta tudo o que a Sonora guarda de quem chamou, menos os segredos de sessão.
+// Termos pendentes não bloqueiam, como na exclusão.
 func (s *Service) Exportar(ctx context.Context, a ator.Ator) (Exportacao, error) {
 	u, err := s.contaComPerfil(ctx, a)
+	if err != nil {
+		return Exportacao{}, err
+	}
+	identidades, err := s.repo.Identidades(ctx, u.ID)
+	if err != nil {
+		return Exportacao{}, err
+	}
+	sessoes, err := s.repo.Sessoes(ctx, u.ID)
 	if err != nil {
 		return Exportacao{}, err
 	}
@@ -397,13 +407,26 @@ func (s *Service) Exportar(ctx context.Context, a ator.Ator) (Exportacao, error)
 			ID: u.ID, Email: u.Email, NomeExibicao: u.NomeExibicao, NomeUsuario: *u.NomeUsuario,
 			Bio: u.Bio, CriadoEm: u.CriadoEm.UTC(),
 		},
-		Aceites:   make([]AceiteExportado, 0, len(aceites)),
-		Favoritos: favoritos.Albuns,
-		Escutas:   todas,
+		Identidades: make([]IdentidadeExportada, 0, len(identidades)),
+		Sessoes:     make([]SessaoExportada, 0, len(sessoes)),
+		Aceites:     make([]AceiteExportado, 0, len(aceites)),
+		Favoritos:   favoritos.Albuns,
+		Escutas:     todas,
 	}
 	if u.NomeUsuarioDefinidoEm != nil {
 		definidoEm := u.NomeUsuarioDefinidoEm.UTC()
 		x.Conta.NomeUsuarioDefinidoEm = &definidoEm
+	}
+	for _, idt := range identidades {
+		x.Identidades = append(x.Identidades, IdentidadeExportada{Provedor: idt.Provedor, Sub: idt.Sub, Email: idt.Email, CriadoEm: idt.CriadoEm.UTC()})
+	}
+	for _, se := range sessoes {
+		se.CriadoEm, se.UltimoUsoEm, se.ExpiraEm = se.CriadoEm.UTC(), se.UltimoUsoEm.UTC(), se.ExpiraEm.UTC()
+		if se.RevogadaEm != nil {
+			revogadaEm := se.RevogadaEm.UTC()
+			se.RevogadaEm = &revogadaEm
+		}
+		x.Sessoes = append(x.Sessoes, se)
 	}
 	for _, ac := range aceites {
 		x.Aceites = append(x.Aceites, AceiteExportado{Documento: ac.Documento, Versao: ac.Versao, AceitoEm: ac.AceitoEm.UTC()})

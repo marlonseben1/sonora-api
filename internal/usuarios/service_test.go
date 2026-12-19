@@ -33,6 +33,8 @@ type repoFalso struct {
 	gravacoesFavoritos int
 	// sessoesRevogadas guarda de quem o AgendarExclusao derrubou as sessões.
 	sessoesRevogadas []uuid.UUID
+	// sessoes é o que o Sessoes devolve para cada conta.
+	sessoes map[uuid.UUID][]SessaoExportada
 }
 
 func novoRepoFalso() *repoFalso {
@@ -58,6 +60,20 @@ func (r *repoFalso) SubstituirFavoritos(_ context.Context, usuarioID uuid.UUID, 
 	}
 	r.favoritos[usuarioID] = albumIDs
 	return nil
+}
+
+func (r *repoFalso) Identidades(_ context.Context, usuarioID uuid.UUID) ([]Identidade, error) {
+	var lista []Identidade
+	for _, idt := range r.identidades {
+		if idt.UsuarioID == usuarioID {
+			lista = append(lista, *idt)
+		}
+	}
+	return lista, nil
+}
+
+func (r *repoFalso) Sessoes(_ context.Context, usuarioID uuid.UUID) ([]SessaoExportada, error) {
+	return r.sessoes[usuarioID], nil
 }
 
 func (r *repoFalso) AgendarExclusao(_ context.Context, usuarioID uuid.UUID, apagarEm, _ time.Time) error {
@@ -1036,6 +1052,13 @@ func TestExportar(t *testing.T) {
 	if _, err := svc.SalvarFavoritos(context.Background(), a, NovosFavoritos{Albuns: mbids(1, 0)}); err != nil {
 		t.Fatal(err)
 	}
+	brt := time.FixedZone("BRT", -3*60*60)
+	repo.identidades = append(repo.identidades,
+		&Identidade{UsuarioID: a.UsuarioID, Provedor: "google", Sub: "123", Email: "ana.souza@x.com", CriadoEm: agora.In(brt)},
+		&Identidade{UsuarioID: uuid.Must(uuid.NewV7()), Provedor: "google", Sub: "999", Email: "outra@x.com"})
+	repo.sessoes = map[uuid.UUID][]SessaoExportada{a.UsuarioID: {
+		{UserAgent: "Firefox", CriadoEm: agora.In(brt), UltimoUsoEm: agora.In(brt), ExpiraEm: agora.In(brt), RevogadaEm: ptr(agora.In(brt)), MotivoRevogacao: ptr("logout")},
+	}}
 
 	x, err := svc.Exportar(context.Background(), a)
 	if err != nil {
@@ -1053,5 +1076,12 @@ func TestExportar(t *testing.T) {
 	}
 	if len(x.Escutas) != 1 || x.Escutas[0].ID != a.UsuarioID {
 		t.Errorf("escutas de outra conta: %+v", x.Escutas)
+	}
+	if len(x.Identidades) != 1 || x.Identidades[0].Sub != "123" || x.Identidades[0].CriadoEm.Location() != time.UTC {
+		t.Errorf("identidades: %+v", x.Identidades)
+	}
+	if len(x.Sessoes) != 1 || x.Sessoes[0].UserAgent != "Firefox" || *x.Sessoes[0].MotivoRevogacao != "logout" ||
+		x.Sessoes[0].CriadoEm.Location() != time.UTC || x.Sessoes[0].RevogadaEm.Location() != time.UTC {
+		t.Errorf("sessões: %+v", x.Sessoes)
 	}
 }

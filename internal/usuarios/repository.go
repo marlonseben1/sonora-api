@@ -229,6 +229,29 @@ func (r *Repository) SubstituirFavoritos(ctx context.Context, usuarioID uuid.UUI
 	return nil
 }
 
+// Identidades lista os logins externos da conta.
+func (r *Repository) Identidades(ctx context.Context, usuarioID uuid.UUID) ([]Identidade, error) {
+	var lista []Identidade
+	if err := r.db.WithContext(ctx).Where("usuario_id = ?", usuarioID).Order("criado_em").Find(&lista).Error; err != nil {
+		return nil, fmt.Errorf("listar identidades: %w", err)
+	}
+	return lista, nil
+}
+
+// Sessoes lista as sessões da conta, da mais nova para a mais antiga, sem nada dos refresh.
+// A tabela é do login, mas só a exportação precisa dela aqui, e só para ler.
+func (r *Repository) Sessoes(ctx context.Context, usuarioID uuid.UUID) ([]SessaoExportada, error) {
+	var lista []SessaoExportada
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT user_agent, criado_em, ultimo_uso_em, expira_em, revogada_em, motivo_revogacao
+		FROM sessoes WHERE usuario_id = ?
+		ORDER BY criado_em DESC`, usuarioID).Scan(&lista).Error
+	if err != nil {
+		return nil, fmt.Errorf("listar sessões: %w", err)
+	}
+	return lista, nil
+}
+
 // AgendarExclusao marca a conta para ser apagada em apagarEm e revoga todas as sessões dela,
 // juntas. As sessões são do login, mas revogar aqui, na mesma transação, evita conta marcada
 // com as sessões de antes vivas. Fica de fora um caso raro: um login em outro aparelho que
