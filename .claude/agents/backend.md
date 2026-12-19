@@ -32,6 +32,9 @@ Prioridade em caso de conflito: 1) correção, 2) segurança, 3) simplicidade, 4
 - UUIDv7 nas tabelas; álbum exposto pelo MBID
 - `log/slog` em JSON com `requestId`
 - Contrato OpenAPI **gerado do código** com anotações do swaggo nos handlers, saída em `docs/swagger/`
+  - Todo campo sai obrigatório (`--requiredByDefault`): campo de resposta que pode não vir leva
+    `omitempty`; campo opcional de corpo de requisição leva `validate:"optional"` (o decoder da API
+    ignora essa tag; ela só serve ao contrato)
 - Testes: `testing` padrão, **só services**, com repositórios falsos. Exceção: as barreiras de entrada do `httpx` (como o `LerJSON`), testadas com `httptest`
 - Lint: `golangci-lint`
 

@@ -46,7 +46,7 @@
 | IDs | `github.com/google/uuid` (UUIDv7) ||
 | Logs | `log/slog` (biblioteca padrão) | JSON em produção |
 | Testes | `testing` (biblioteca padrão), só services com repositórios falsos | Exceção: as barreiras de entrada do `httpx` (como o `LerJSON`), com `httptest` |
-| Contrato | `github.com/swaggo/swag` v1 + `gin-swagger` + `github.com/getkin/kin-openapi` | O swag v1 gera Swagger 2.0, mas o `openapi-typescript` do site só lê OpenAPI 3. O `cmd/openapi3` converte para `docs/swagger/openapi.json` (OpenAPI 3.0) no `make swagger`. Trocar pelo swag v2, que gera OpenAPI 3 direto, quando ele sair estável (em 2026-12 estava em `v2.0.0-rc6` e o `gin-swagger` ainda dependia do v1) |
+| Contrato | `github.com/swaggo/swag` v1 + `gin-swagger` + `github.com/getkin/kin-openapi` | O swag v1 gera Swagger 2.0, mas o `openapi-typescript` do site só lê OpenAPI 3. O `cmd/openapi3` converte para `docs/swagger/openapi.json` (OpenAPI 3.0) no `make swagger`. O swag roda com `--requiredByDefault`: todo campo sai obrigatório, menos os com `omitempty` (podem não vir na resposta) e os com `validate:"optional"` (opcionais no corpo da requisição, como os de `PATCH`); campo que pode ser `null` continua obrigatório e anulável. Trocar pelo swag v2, que gera OpenAPI 3 direto, quando ele sair estável (em 2026-12 estava em `v2.0.0-rc6` e o `gin-swagger` ainda dependia do v1) |
 | Lint | `golangci-lint` ||
 
 Versões: sempre a mais recente estável no momento do scaffold (Go 1.27 já instalado).
