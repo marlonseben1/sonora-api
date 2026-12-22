@@ -9,6 +9,8 @@ import (
 // CORS libera o site (uma origem só) para chamar a API do navegador, com cookie. Request de
 // outra origem segue sem os headers de CORS, e o navegador bloqueia a leitura da resposta.
 // O preflight (OPTIONS) é respondido aqui mesmo, antes de chegar a qualquer rota.
+// Os headers expostos são os que o site lê: o requestId do erro, a espera do rate limit e o nome
+// do arquivo da exportação.
 func CORS(origemSite string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Vary", "Origin")
@@ -20,7 +22,7 @@ func CORS(origemSite string) gin.HandlerFunc {
 		h := c.Writer.Header()
 		h.Set("Access-Control-Allow-Origin", origemSite)
 		h.Set("Access-Control-Allow-Credentials", "true")
-		h.Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
+		h.Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After, Content-Disposition")
 
 		if c.Request.Method == http.MethodOptions && c.GetHeader("Access-Control-Request-Method") != "" {
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
